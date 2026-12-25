@@ -33,6 +33,11 @@ and Armor Proton in Steam is safe in both directions. Plan, pins and status:
   `compat/armor-proton/armor-dlls/` (git-ignored; also needs clang + llvm-objdump).
 - Build the tool (aarch64 host + podman; ~4 h): `compat/armor-proton/tools/build-local.sh`
   → `compat/armor-proton/out/armor-proton/`.
+- The tool carries `patches/proton/0001-proton-Refresh-the-ARM64EC-translator-links-when-the-tool-changes.patch`:
+  a prefix symlinks `system32/{libarm64ecfex,libwow64fex}.dll` to the tool that
+  created it, and Proton only refreshes Wine builtin DLLs on a tool change — so
+  the patch re-points those two links at the current tool at every launch. Without
+  it an existing armada-proton prefix keeps loading FEX from armada-proton's tree.
 - Package check: `compat/armor-proton/tools/check-release.py <armor-proton.tar.gz>`
   mirrors Armada Store's `_compat_tool_payload` rules.
 - Release: `.github/workflows/release-armor-proton.yml` (`armor-proton` branch push

@@ -203,9 +203,59 @@ to a fork commit that has `assets/armor-icon.svg`.
 | Game fixes' `fex` settings inherited via `FEX_*` env | Documented; verify one fixed title under Armor; explicit mapping in Phase 4 |
 | Store calls `/releases/latest` on the fork | Use `releases?per_page=20` so translator-only releases cannot shadow the tool release |
 
+### Local smoke results (2026-12-25, before the CI build)
+A local tree-assembly smoke on `odin3` (the exact post-`make all` steps of
+`build.sh`: the installed `armada-proton` 11.0-20261203-7 tree + the two Armor
+DLLs built by `tools/prepare-dlls.sh` + `compatibilitytool.vdf`/`version`
+rewritten) proved the runtime path without waiting for a full Proton build:
+
+- **Finding (important):** a prefix's `drive_c/windows/system32/libarm64ecfex.dll`
+  and `libwow64fex.dll` are *symlinks to the compatibility tool that created the
+  prefix*. Proton's `update_builtin_libs` only refreshes Wine builtin DLLs when a
+  different tool runs the prefix, so an existing Armada Proton prefix **kept
+  loading FEX from armada-proton's tree** even with `armor-proton`'s tree (verified:
+  `/proc/<pid>/maps` showed `…/armada-proton/…/libarm64ecfex.dll`, no Armor
+  banner). A fresh prefix would have linked the Armor tree's own DLLs.
+- **Fix:** `compat/armor-proton/patches/proton/0001-proton-Refresh-the-ARM64EC-translator-links-when-the-tool-changes.patch`
+  adds `CompatData.refresh_translator_links()`, called from `init_session` (covers
+  `run`, `waitforexitandrun` and `runinprefix`): it re-points those two links at
+  the current tool's files (a real file — a user's drop-in — is left alone; new
+  prefixes are unchanged). `build.sh` applies `compat/armor-proton/patches/` after
+  armada-proton's patches and asserts the method is in the `proton` script.
+- **CLI smoke (Factorio 2.1.28 win64, appid 427520, prefix on `sd512`):**
+  `proton runinprefix factorio.exe --mod-directory <empty> --benchmark <save>
+  --benchmark-ticks 100 --benchmark-runs 1`, `ARMOR_STATS=1 ARMOR_SHIM_QUIET=0`.
+  - Armada Proton (control): FEX path, no Armor banner, 1268 ms, checksum
+    `4238788763`.
+  - Armor Proton (patched tree): `/proc/<pid>/maps` =
+    `…/armor-proton/…/libarm64ecfex.dll` (Armor's DLL, sha256 `e029c277…`),
+    `armorshim[32:36] armor: lse=1 … afp=1 barrier=membarrier selftest=ok` and
+    `armor: running x64 code on Armor`, stats lines, 2179 ms (cold 100-tick probe;
+    disk cache warm run 1548 ms), checksum `4238788763` — identical to FEX.
+  - Switch back with a fresh wineserver: Armada Proton loads FEX again
+    (`…/armada-proton/…/libarm64ecfex.dll`).
+  - Unpatched Armor tree + FEX-pointing prefix link: loads FEX (the failure mode
+    the patch fixes).
+- **GUI smoke (Steam Game Mode, Factorio launched by the running Steam client):**
+  Armada Proton tree temporarily carrying Armor's DLLs (so the existing per-game
+  compat mapping for 427520 applied, no Steam restart);
+  `/proc/<pid>/maps` = `…/armor-proton-smoke/armor-proton/…/libarm64ecfex.dll`.
+  `factorio-current.log`: `Initialised Direct3D[0]: Adreno (TM) 830`,
+  `GPU accelerated compression Supported: yes`, `Parallel sprite loader
+  initialized (threads: 7, bitmaps: 8808)`, `Factorio initialised` at 130 s
+  (cold Armor JIT + sprite loading much slower than the headless CLI run),
+  `Real VRAM usage for the whole program: 4358.75 MB`.
+- Device restored: armada-proton's original FEX DLLs back (`74ca2d01…`,
+  `5708cceb…`), prefix symlinks point at armada-proton, game stopped, staged
+  trees removed; smoke scripts/evidence in `~/armor-proton-smoke/` on `odin3`
+  (`smoke.sh`, `gui.sh`, `stage.sh`, `patch-proton.py`, `*.maps`, `*.out`).
+- Not yet done: the real Proton SDK build (`tools/build-local.sh` / CI), the
+  Store install path, and a second game for a GUI check.
+
 ## Status
 
 - [x] Phase 0: branches, scaffold, plan doc
-- [ ] Phase 1: CI build, release, odin3 smoke
+- [x] Local smoke: CLI + GUI on odin3, translator-link patch found and encoded
+- [ ] Phase 1: CI build, release, re-verify from the built tarball
 - [ ] Phase 2: catalog PR merged, Store install verified
 - [ ] Phase 3: docs/record
