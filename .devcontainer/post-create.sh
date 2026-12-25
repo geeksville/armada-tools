@@ -12,11 +12,12 @@ mkdir -p "$REPO/projects" "$REPO/artifacts"
 
 # --- Git: use the GitHub CLI credential helper when gh is available ------------
 if command -v gh >/dev/null 2>&1; then
+    gh_bin="$(command -v gh)"
     for host in github.com gist.github.com; do
         git config --global --unset-all "credential.https://$host.helper" || true
-        git config --global --add "credential.https://$host.helper" '!/usr/bin/gh auth git-credential'
+        git config --global --add "credential.https://$host.helper" "!$gh_bin auth git-credential"
     done
-    echo "note: gh credential helper configured; run 'gh auth login' once if you have not."
+    echo "note: gh credential helper configured ($gh_bin); run 'gh auth login' once if you have not."
 fi
 if ! git config --global user.name >/dev/null 2>&1 || ! git config --global user.email >/dev/null 2>&1; then
     echo "note: git user.name/user.email are not set; set them before committing:"

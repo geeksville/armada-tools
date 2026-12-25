@@ -17,8 +17,9 @@
 		"dockerfile": "Dockerfile"
 	},
 	"features": {
-		"ghcr.io/devcontainers/features/git:1": {},
-		"ghcr.io/devcontainers/features/github-cli:1": {}
+		// `gh` is installed (pinned, checksum-verified) by the Dockerfile, so the
+		// github-cli feature is not needed.
+		"ghcr.io/devcontainers/features/git:1": {}
 	},
 	"runArgs": [
 		"--network=host"

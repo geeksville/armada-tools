@@ -17,7 +17,7 @@
 | `docker: command not found` / `podman: command not found` from `build-machlator.sh` or `build-vela-fsr4.sh` | Expected: the default container has no runtime. See "Optional: container builds" in `docs/devcontainer.md`. |
 | Files owned by root / wrong ownership (Podman) | Add `--userns=keep-id:uid=1000,gid=1000` to `runArgs` (Podman only). |
 | `git push` asks for a password | Run `gh auth login` in the container (post-create configured the `gh` credential helper), or use `./install.py --ssh` with a mounted key. |
-| `gh auth login` missing `gh` | The GitHub CLI devcontainer feature installs it; rebuild the container. |
+| `gh auth login` missing `gh` | `gh` is installed by the image (pinned release, `docs/devcontainer.md`); rebuild the container (`Dev Containers: Rebuild Container`) and check `gh --version`. |
 
 ## Projects / git
 

@@ -4,6 +4,10 @@
 footprint. It is built for people who just want to clone the repo, run the tools and
 reach a handheld over SSH — no privileged mode, no X11/audio, no Steam, no Java.
 
+Base image: **`mcr.microsoft.com/devcontainers/base:resolute`** — Ubuntu 26.04 LTS
+from the devcontainers family (previously `noble` / 24.04). It keeps the non-root
+`vscode` user, sudo and devcontainer feature support, and is multi-arch (amd64/arm64).
+
 ## What is in the image
 
 | Tool | Why |
@@ -12,9 +16,9 @@ reach a handheld over SSH — no privileged mode, no X11/audio, no Steam, no Jav
 | `shellcheck` | `just test` |
 | `python3` (+ `pip`, `venv`) | stdlib tools and throw-away scripts |
 | `just` **1.59.0** (pinned upstream musl release, checksum-verified) | repo `Justfile` |
+| `gh` **2.108.0** (pinned official release, multi-arch, checksum-verified) | GitHub CLI, git credential helper, `./install.py --ssh` |
 | `clang`, `llvm`, `lld`, `binutils`, `gdb-multiarch`, `radare2` | Armor ARM64EC object + PE checks, ELF/AArch64 core symbolization, reverse-engineering skill |
 | `rustup`: default **1.99.1**, `rustfmt`/`clippy`/`rust-analyzer`, targets `aarch64-unknown-linux-musl`, `aarch64-pc-windows-msvc`, `arm64ec-pc-windows-msvc` | `tools/build/armor-build.sh` (Armor pins 1.99.1 in `rust-toolchain.toml`; rustup auto-installs other toolchains a project asks for) |
-| `gh` (devcontainer feature) | GitHub CLI + credential helper |
 | optional | `capstone` (`pip install --user capstone`) for Mach-O disassembly helpers |
 
 Not included on purpose: Temurin JDK/Gradle, Steam, MangoHud, X11/GL/Wayland/ALSA
