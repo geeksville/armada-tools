@@ -669,7 +669,7 @@ mis-emulation. Transcendentals (`sin/cos/pow/exp/atan2/cbrt/log1p`) come from
 each platform's libm/`StrictMath`, so they are printed as an *advisory* line and
 excluded from the compared total.
 
-`probes/fex-cpu-probe/CpuProbe.java` (13 compared sections + advisory):
+`tools/probes/fex-cpu-probe/CpuProbe.java` (13 compared sections + advisory):
 `int_alu`, `long_alu` (incl. `multiplyHigh`, `divideUnsigned`, rotates),
 `double_math`/`float_math` (`sqrt`, `fma`, `copySign`, `rint/floor/ceil/min/max`,
 `nextUp`), `string_ops` (builder, `hashCode`, `substring`, `format`, switch on
@@ -840,11 +840,11 @@ inconsistent).
 
 | tool | purpose |
 | --- | --- |
-| `probes/fex-cpu-probe/CpuProbe.java` | differential CPU/JIT conformance probe, 13 sections (§14) |
-| `probes/fex-cpu-probe/SteamProbe.java` | headless JNI/native-boundary probe: loads the depot's Steamworks JNI, `runCallbacks` loop, zip/IO/mmap/threads/GC/stack-overflow |
-| `probes/fex-cpu-probe/ExitDumpAgent.java` (+ `exitdump.jar`) | `-javaagent` hooking `SecurityManager.checkExit`, uncaught exceptions, shutdown, and periodic all-thread snapshots |
-| `probes/fex-cpu-probe/{ExitProbe,HelloProbe}.java` | agent/probe self-tests |
-| `probes/fex-cpu-probe/{probe-guest,probe-matrix,eden-agentjava,eden-agentjava-errlog,eden-jfr,eden-exitdump}.sh` | run any Java (or the game) through the stock Steam chain, with file output |
+| `tools/probes/fex-cpu-probe/CpuProbe.java` | differential CPU/JIT conformance probe, 13 sections (§14) |
+| `tools/probes/fex-cpu-probe/SteamProbe.java` | headless JNI/native-boundary probe: loads the depot's Steamworks JNI, `runCallbacks` loop, zip/IO/mmap/threads/GC/stack-overflow |
+| `tools/probes/fex-cpu-probe/ExitDumpAgent.java` (+ `exitdump.jar`) | `-javaagent` hooking `SecurityManager.checkExit`, uncaught exceptions, shutdown, and periodic all-thread snapshots |
+| `tools/probes/fex-cpu-probe/{ExitProbe,HelloProbe}.java` | agent/probe self-tests |
+| `tools/probes/fex-cpu-probe/{probe-guest,probe-matrix,eden-agentjava,eden-agentjava-errlog,eden-jfr,eden-exitdump}.sh` | run any Java (or the game) through the stock Steam chain, with file output |
 | `tools/device/core-dump-map.py` | core-dump PC → module+offset, faulting registers, stack scan |
 | `tools/device/run-under-pty.py`, `tools/build/fex-trace-instrument.py`, `tools/build/fex-rebuild.sh`, `tools/build/armada-proton-build.sh` | console/pty, FEX instrumentation, FEX/Proton rebuilds |
 | `artifacts/eden-fex-debug/wine-crash-evidence.txt` | the five `coredumpctl info` summaries + the core mapping |

@@ -39,6 +39,7 @@ tools/build/        armor-build, armada-proton/fex/wine/mesa build+instrument sc
 tools/capture/      perf_capture.py (+ remote helper) — generic Steam-game capture
 tools/bench/        factorio_bench.py — Factorio translator/simulation benchmark
 tools/scratch/      one-off investigation scripts (kept; README.md indexes them)
+tools/probes/       probe experiments: fex-cpu-probe, NetworkingProbe/SteamInitProbe, inspect-steam-game.sh
 tools/investigations/eden/  Eden Crafters crash-capture evidence scripts
 workstreams/        research + exported patches for machlator, turnip-ai
 projects/           cloned repos: armada, armor, machlator, vela (+ reference clones)

@@ -4,7 +4,7 @@
 # Windows JVM instead of EdenCrafters.exe: no window, no clicks, no Steam API.
 #
 # Compare the SECTION/TOTAL lines against a native x86-64 JVM run of the same
-# class file (probes/fex-cpu-probe/ref-x86-64.txt). Any difference is silent
+# class file (tools/probes/fex-cpu-probe/ref-x86-64.txt). Any difference is silent
 # mis-emulation by FEX (or by JIT'd x86 code running under it).
 set -uo pipefail
 

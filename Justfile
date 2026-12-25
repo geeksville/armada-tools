@@ -44,6 +44,7 @@ test:
       tools/device/target/target.sh \
       tools/device/target/remote/*.sh \
       tools/build/*.sh \
+      tools/probes/inspect-steam-game.sh \
       workstreams/machlator/tools/*.sh \
       workstreams/turnip-ai/scripts/*.sh \
       .clinerules/skills/*/scripts/*.sh \

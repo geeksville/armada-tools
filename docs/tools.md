@@ -60,6 +60,17 @@ One-off investigation scripts kept as evidence (Eden, Machlator/NMS, Valheim,
 Gamescope/MangoHud staging). `tools/scratch/README.md` indexes every script.
 Not part of `just test`; paths inside are device/historical.
 
+## `tools/probes/`
+
+Small probe experiments and recon tools (moved from nativizer's `probes/`).
+
+| Tool | Does | Needs |
+| --- | --- | --- |
+| `inspect-steam-game.sh` | Read-only recon of a Steam game install: depot type, JRE, jars, LWJGL/steamworks4j natives, launch command, optional hashes/JNI symbols (`APPID=… [--hashes] [--symbols]`) | local Steam install |
+| `fex-cpu-probe/` | Differential CPU/JIT conformance probe: runs one `.class` in the guest x86-64 JVM (through Proton/FEX) and in a native JVM and compares 13 checksummed sections (`CpuProbe`), plus `SteamProbe` (headless JNI/IO/threads probe), `ExitDumpAgent`, and the Eden crash-capture scripts; see its `README.md` and `docs/plans/eden-fex-crash.md` | JDK 17 container (build), device |
+| `NetworkingProbe.java` | Exercises the FAIR-only Steamworks JNI entry points (SteamNetworkingMessages, utils debug hook, apps callback) against a real Steam client | JDK 17, FAIR jar, Steam |
+| `SteamInitProbe.java` | Reports what `SteamAPI.init()` does in a Necesse-shaped depot layout (failure path, `initEx`, restart behaviour) | JDK 17, depot jars, Steam |
+
 ## `workstreams/machlator/tools/` — `mac-on-arm-linux` skill
 
 | Tool | Does | Needs |
