@@ -18,6 +18,29 @@ builds), `mac-on-arm-linux` (Machlator), `perf-capture` (interactive game attrib
 raw results: `docs/plans/armor.md`, `docs/plans/armor-benchmark.md`, `docs/plans/armor-optim.md`,
 `docs/reports/odin3-armor-factorio.md`; `projects/armor/benchmarks/README.md`.
 
+## 0. Armor Proton compatibility tool (`compat/armor-proton/`)
+
+The shipped path for Armor on Armada is a Steam compatibility tool built in this
+fork: armada-proton's Proton Experimental/patches/game fixes (fetched at the
+`ARMADA_COMMIT` pinned in `compat/armor-proton/BASE.env`) with Armor's standalone
+DLLs placed in the tool tree *under the names Wine asks for*
+(`files/lib/wine/aarch64-windows/{libarm64ecfex,libwow64fex}.dll`), so no prefix
+files or `Wow64` registry values change and switching a game between Armada Proton
+and Armor Proton in Steam is safe in both directions. Plan, pins and status:
+`docs/plans/armor-compat-tool.md`.
+
+- Stage the DLLs: `compat/armor-proton/tools/prepare-dlls.sh` →
+  `compat/armor-proton/armor-dlls/` (git-ignored; also needs clang + llvm-objdump).
+- Build the tool (aarch64 host + podman; ~4 h): `compat/armor-proton/tools/build-local.sh`
+  → `compat/armor-proton/out/armor-proton/`.
+- Package check: `compat/armor-proton/tools/check-release.py <armor-proton.tar.gz>`
+  mirrors Armada Store's `_compat_tool_payload` rules.
+- Release: `.github/workflows/release-armor-proton.yml` (`armor-proton` branch push
+  → mutable `armor-proton-prerelease`; `workflow_dispatch` → `armor-proton-v<VERSION>`).
+- Device test: unpack into `~/.local/share/Steam/compatibilitytools.d/armor-proton`,
+  pick it in Properties → Compatibility, then prove the engine from
+  `/proc/<pid>/maps` (path under that folder) plus `ARMOR_STATS=1`.
+
 ## 1. Repo, branches, artifacts
 
 - `projects/armor/` is a project clone (`./install.py --only armor`): `origin` = `https://github.com/geeksville/armor.git` (fork),

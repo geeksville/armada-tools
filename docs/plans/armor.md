@@ -464,7 +464,15 @@ instructions, ~33–40 % fewer cycles, ~300–400 MB less RSS), and `machlator` 
 
 ## Stage 5 — Armada: per-title Armor instead of FEX
 
+**Update (2026-12-25):** the delivery path chosen is a dedicated compatibility
+tool — **Armor Proton** (Proton Experimental + armada-proton patches/game fixes +
+Armor's drop-in Wine DLLs), built and released from this armor fork and picked per
+game in Steam's Compatibility dropdown; see `docs/plans/armor-compat-tool.md`.
+The per-title game-tweaks key below remains the alternative (or a Phase 4
+follow-up for mapping FEX profiles onto Armor knobs).
+
 **Design (per-title, default unchanged):** add a game-tweaks key under `games.<appid>`:
+
 `"translator": "armor"` (absent or `"fex"` = today's behavior). Keep it per-title only; no global
 switch initially.
 
