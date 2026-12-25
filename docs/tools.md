@@ -1,0 +1,79 @@
+# Tools index
+
+One line per tool: path — what it does (device/Docker/network needs) — skill / doc.
+"device" = talks to a handheld over SSH (`TARGET_HOST`, default `odin3`; `TARGET_LOCAL=1`
+tests the harness locally). Outputs go under `artifacts/` unless noted.
+
+## `tools/device/`
+
+| Tool | Does | Needs |
+| --- | --- | --- |
+| `target/target.sh` | Generic SSH harness: `check`, `facts`, `provision-java`, `push`, `pull`, `script`, `exec`, `shell`, `logs` | device |
+| `backup/odin3-backup.sh`, `backup/odin3_backup.py` | Back up / restore a device's non-Steam state to the SD card (`backup`, `status --verify`, `restore`, `uninstall`, `groups`) | device, sudo on device |
+| `armada-btrfs.sh` | Make the SD card a btrfs zstd:3 Steam library + install the generic `/etc` automount | device, **formats** non-btrfs cards |
+| `xfocus.py`, `xgrab.py`, `xinput.py`, `xshot.py` | Raise/activate windows, grab pointer/keyboard, inject input, screenshot (X11 over SSH) | device, X server |
+| `core-dump-map.py`, `core-notes-analysis.py` | Map core-dump addresses to modules/build-ids and read programme headers | local files |
+| `redact-fex-capture.py` | Scrub Steam IDs / persona names / home paths from a FEX capture before sharing | local files |
+| `run-under-pty.py` | Run a command under a pty and log it (for interactive tools) | local |
+
+## `tools/build/`
+
+All build scripts run in a podman/docker container **on the device** against a
+persistent `$HOME` tree, except `armor-build.sh` which is a devcontainer cross-build.
+See the `target-container-build` and `armor-translator` skills.
+
+| Tool | Does | Needs |
+| --- | --- | --- |
+| `armor-build.sh` | Cross-build Armor (`armor-linux`, `libwow64armor.dll`, `libarm64ecarmor.dll`) from `projects/armor` → `artifacts/armor-build/<sha>/` | rustup 1.99.1 + targets + clang/llvm (devcontainer image) |
+| `armada-proton-build.sh` | Build Armada Proton in Valve's arm64 SDK image on the device (persistent tree) | device, podman, network |
+| `fex-rebuild.sh` | Rebuild only FEX inside the armada-proton tree (~minutes) | device, podman |
+| `fex-trace-instrument.py` | Instrument FEX source with `FEX_TRACE_SMC` logging | local source tree |
+| `wine-patch-build.sh`, `wine-rebuild.sh` | Apply the `NtCurrentTeb()` segv-guard patch and rebuild ntdll | device, podman |
+| `wine-segv-teb-guard.py` | Patch wine `ntdll.so` segv handler (diagnostic; see `docs/bug-reports/wine-arm64-segv-handler-no-teb.md`) | local source tree |
+| `mesa-main-build.sh`, `mesa-sym-build.sh`, `mesa-fix-build.sh` | Build Mesa (main / symbolised / fixed `libgallium`) on the device | device, podman |
+| `mesa-hash-guard.py`, `mesa-fix-*.py`, `mesa-instrument-*.py`, `mesa-stack-symbolise.py`, `mesa-exp-flush-ref.py` | Patchers/instrumentation for the freedreno submit UAF investigation (`docs/bug-reports/mesa-freedreno-submit-bo-table-uaf.md`) | local source tree |
+
+## `tools/capture/` — `perf_capture` skill
+
+| Tool | Does | Needs |
+| --- | --- | --- |
+| `perf_capture.py` | Start/status/snapshot/stop a generic Steam-game performance capture on the device: 1 Hz samples (game GPU ms/s, CPU, RSS, FPS, DPU), context/debugfs dumps, logs, `report.md` + `summary.json` under `artifacts/perf-capture/<session>/` | device (rootless read of debugfs via `sudo -n` where available) |
+| `perf_capture_remote.py` | Device-side helper (copied to the target by `perf_capture.py`; stdlib only) | — |
+
+## `tools/bench/` — `benchmarking` skill
+
+| Tool | Does | Needs |
+| --- | --- | --- |
+| `factorio_bench.py` | Factorio 2.1.28 headless `--benchmark` on the factoriobench map comparing FEX / Armor `proven\|game` / Machlator / native; UPS, cycles, RSS; checksum-gated, AB/BA blocks | device (runs on the handheld) |
+
+## `tools/investigations/eden/`
+
+Crash-capture scripts from the Eden Crafters / FEX investigation
+(`docs/plans/eden-fex-crash.md`): `eden-stock-launch.sh`, `eden-sym-launch.sh`,
+`eden-crash-capture.sh`, `eden-core-gdb.sh`, `eden-gdb-attach.sh`,
+`eden-ctx-run.sh`, `eden-exp-run.sh`, `eden-apitrace-launch.sh`,
+`eden-apitrace-collect.sh`. Device-side, evidence preserved.
+
+## `tools/scratch/`
+
+One-off investigation scripts kept as evidence (Eden, Machlator/NMS, Valheim,
+Gamescope/MangoHud staging). `tools/scratch/README.md` indexes every script.
+Not part of `just test`; paths inside are device/historical.
+
+## `workstreams/machlator/tools/` — `mac-on-arm-linux` skill
+
+| Tool | Does | Needs |
+| --- | --- | --- |
+| `build-machlator.sh` | Build unstripped Machlator (`projects/machlator` + `workstreams/machlator/patches/`) in upstream's cross image; `--install` copies to `machlator-dev` on `MAC_HOST` | Docker/Podman (opt-in), device for `--install` |
+| `build-vela-fsr4.sh` | Build Vela's `libvela_fsr4.so` (FSR 4 provider) from the pinned Vela commit; `--install` stages it on the device | Docker/Podman, network |
+| `nms.sh` | Workstation wrapper for No Man's Sky triage: run/collect/symbolize/steam | device |
+| `run-nms.sh`, `run-pz.sh` | On-device launchers for NMS / Project Zomboid under Machlator | device |
+| `symbolize.py` | Symbolize `No Man's Sky+0x…` and `machlator+0x…` frames | local files |
+
+## Repo utilities
+
+| Tool | Does |
+| --- | --- |
+| `install.py` (+ `projects.json`) | Clone/update `projects/` (no submodules); `--list`, `--only`, `--update`, `--ssh`, `--dry-run`, `--workspace` |
+| `tools/check-no-pii.sh` | PII guard: repository worktree/staged (`--staged`) or history (`--history`) |
+| `tools/device/target/remote/facts.sh`, `provision-java.sh` | Device-side helpers streamed by `target.sh` |

@@ -1,0 +1,20 @@
+# Cloned project repositories (./install.py); manifests live in projects.json.
+/projects/*
+!/projects/.gitignore
+
+# Run/build output (logs, binaries, captures).
+/artifacts/*
+!/artifacts/.gitignore
+
+# Generated multi-root workspace file (./install.py --workspace).
+/armada-tools.code-workspace
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+
+# Cores and editor/OS noise
+*.core
+*.swp
+.DS_Store

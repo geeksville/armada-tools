@@ -1,0 +1,51 @@
+{
+  "schema": 1,
+  "projects": {
+    "armada": {
+      "kind": "fork",
+      "fork": "https://github.com/geeksville/armada.git",
+      "upstream": "https://github.com/armada-os/armada.git",
+      "branch": "a8xx-hybrid-autotune",
+      "notes": "Armada OS packages/image; device builds via packages/build-local.sh"
+    },
+    "armor": {
+      "kind": "fork",
+      "fork": "https://github.com/geeksville/armor.git",
+      "upstream": "https://github.com/turnipos/armor.git",
+      "branch": "odin3-benchmarks",
+      "notes": "x86-64/i386 -> AArch64 translator; Rust 1.99.1 via rust-toolchain.toml; build with tools/build/armor-build.sh"
+    },
+    "machlator": {
+      "kind": "fork",
+      "fork": "https://github.com/geeksville/Machlator.git",
+      "upstream": "https://github.com/K1rAQu/Machlator.git",
+      "branch": "upstream-main",
+      "from": "upstream/main",
+      "notes": "macOS arm64 games on ARM64 Linux; build via workstreams/machlator/tools/build-machlator.sh"
+    },
+    "vela": {
+      "kind": "fork",
+      "fork": "https://github.com/geeksville/vela.git",
+      "upstream": "https://github.com/zrprod9-cmyk/vela.git",
+      "branch": "pr-vela-vk-handback",
+      "notes": "NPU upscaling / FSR 4; PR branches pr-enshrouded, pr-vela-fgeable, pr-vela-vk-handback"
+    },
+    "gamescope": {
+      "kind": "upstream",
+      "upstream": "https://github.com/OpenGamingCollective/gamescope.git",
+      "notes": "reference only; overlay coalescing patches/plans in docs/plans/ and armada project"
+    },
+    "mangohud": {
+      "kind": "upstream",
+      "upstream": "https://github.com/flightlessmango/MangoHud.git",
+      "notes": "reference only; overlay bandwidth patches in docs/plans/ and armada project"
+    },
+    "mesa": {
+      "kind": "upstream",
+      "upstream": "https://gitlab.freedesktop.org/mesa/mesa.git",
+      "depth": 1,
+      "auto": false,
+      "notes": "reference only; large - opt in with --only mesa"
+    }
+  }
+}

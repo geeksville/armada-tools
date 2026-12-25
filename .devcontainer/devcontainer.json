@@ -1,0 +1,55 @@
+// Dev container for armada-tools.
+//
+// Deliberately low-permission: no --privileged, no host PID/IPC, no seccomp
+// overrides, no X11/audio mounts. The only host shares are:
+//   * --network=host  so `ssh <device>` resolves through the host's Tailscale
+//     MagicDNS (systemd-resolved's stub is not reachable from a bridge
+//     network). Remove it if you reach devices by LAN IP, or set
+//     TARGET_HOST=user@192.168.x.y.
+//   * ~/.ssh read-only, so the device tools and git-over-SSH can use your keys.
+//     If you do not want that, delete the mount and use an SSH agent instead
+//     (see docs/devcontainer.md).
+// Container builds (Machlator/Vela via docker/podman) are opt-in and documented
+// in docs/devcontainer.md; they are not enabled here.
+{
+	"name": "armada-tools-dev",
+	"build": {
+		"dockerfile": "Dockerfile"
+	},
+	"features": {
+		"ghcr.io/devcontainers/features/git:1": {},
+		"ghcr.io/devcontainers/features/github-cli:1": {}
+	},
+	"runArgs": [
+		"--network=host"
+	],
+	"mounts": [
+		// Device SSH keys, host keys and ~/.ssh/config. Read-only: nothing is
+		// written into your host ~/.ssh (ssh ControlMaster sockets go to /tmp).
+		"source=${localEnv:HOME}${localEnv:USERPROFILE}/.ssh,target=/home/vscode/.ssh,type=bind,readonly"
+	],
+	"remoteEnv": {
+		// Let `git`/`gh` use the container's GitHub CLI credential helper; set
+		// your own git user.name/user.email after the first start (the
+		// post-create script prints a reminder if they are missing).
+		"PATH": "${containerWorkspaceFolder}/tools/device/target:${containerEnv:PATH}"
+	},
+	"remoteUser": "vscode",
+	"postCreateCommand": "bash .devcontainer/post-create.sh",
+	"customizations": {
+		"vscode": {
+			"extensions": [
+				"timonwong.shellcheck",
+				"rust-lang.rust-analyzer",
+				"ms-vscode.cpptools",
+				"tamasfe.even-better-toml",
+				"bierner.markdown-mermaid",
+				"saoudrizwan.claude-dev"
+			],
+			"settings": {
+				"terminal.integrated.defaultProfile.linux": "zsh",
+				"rust-analyzer.check.command": "clippy"
+			}
+		}
+	}
+}

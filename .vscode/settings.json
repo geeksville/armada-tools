@@ -1,0 +1,18 @@
+{
+    "git.repositoryScanMaxDepth": 3,
+    "git.autoRepositoryDetection": true,
+    "files.watcherExclude": {
+        "**/projects/**": true,
+        "**/artifacts/**": true,
+        "**/target/**": true,
+        "**/build/**": true
+    },
+    "search.exclude": {
+        "projects/**": true,
+        "artifacts/**": true,
+        "**/target/**": true
+    },
+    "files.exclude": {
+        "**/__pycache__": true
+    }
+}

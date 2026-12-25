@@ -1,0 +1,10 @@
+{
+    "recommendations": [
+        "timonwong.shellcheck",
+        "rust-lang.rust-analyzer",
+        "ms-vscode.cpptools",
+        "tamasfe.even-better-toml",
+        "bierner.markdown-mermaid",
+        "saoudrizwan.claude-dev"
+    ]
+}
