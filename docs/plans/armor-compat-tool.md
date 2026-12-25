@@ -249,8 +249,33 @@ rewritten) proved the runtime path without waiting for a full Proton build:
   `5708cceb…`), prefix symlinks point at armada-proton, game stopped, staged
   trees removed; smoke scripts/evidence in `~/armor-proton-smoke/` on `odin3`
   (`smoke.sh`, `gui.sh`, `stage.sh`, `patch-proton.py`, `*.maps`, `*.out`).
-- Not yet done: the real Proton SDK build (`tools/build-local.sh` / CI), the
-  Store install path, and a second game for a GUI check.
+- **Second game (Subnautica 264710, Unity 2019.4, Windows depot on `sd512`,
+  originally mapped to `proton_11-arm64`):** installed the staged tree as
+  `compatibilitytools.d/armor-proton` (via `sudo install -d` — the parent dir is
+  root-owned on odin3) and tried `SteamClient.Apps.SpecifyCompatTool(264710,
+  "armor-proton", "")` through Steam's CEF debug port (127.0.0.1:8080,
+  `cef_eval.py`). The mapping changed, but the running Steam did not know the
+  newly-added tool folder (it scans `compatibilitytools.d` at startup) and
+  launched `Subnautica.exe` with **no** compat tool. So the GUI test used the
+  known `armada-proton` tool with Armor's DLLs temporarily swapped in and the
+  Subnautica prefix's two translator links re-pointed by hand (what the proton
+  patch does automatically). Result: `/proc/<pid>/maps` = the swapped
+  `armada-proton/.../libarm64ecfex.dll`, Unity log
+  `Direct3D 11.0 [level 11.1] … Renderer: Adreno (TM) 830, VRAM: 11205 MB`,
+  DXVK `system32/d3d11.dll` + `dxgi.dll` and `libvulkan` mapped, `Player.log`
+  settled at the main menu (~40 s), 60 threads, ~1.2 GB RSS.
+  Note for Phase 2: a compat tool installed into `compatibilitytools.d/` while
+  Steam is running is only picked up after a Steam (session) restart — the
+  Store install path should restart Steam or rely on the user's next launch/UI.
+- Device restored after both games: armada-proton's FEX DLLs back (`74ca2d01…`,
+  `5708cceb…`), `compatibilitytools.d/armor-proton` removed, Subnautica mapping
+  back to `proton_11-arm64` (its prefix's other builtin symlinks were refreshed
+  to armada-proton's tree by the armada-proton launch and will be refreshed back
+  by Proton 11 on its next launch; the two translator links point at
+  armada-proton's FEX DLLs), Factorio mapping still `armada-proton`, no games
+  running. `~/armor-proton-smoke/` (16 MB) keeps the smoke scripts and logs.
+- Not yet done: the real Proton SDK build (`tools/build-local.sh` / CI) and the
+  Store install path.
 
 ## Status
 
