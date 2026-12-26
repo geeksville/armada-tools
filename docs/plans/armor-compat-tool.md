@@ -120,7 +120,7 @@ source pointer), `compatibilitytool.vdf` display name "Armor Proton",
   "note": "Experimental on Armada OS. Choose it under a game's Properties > Compatibility. Switching a game back to Armada Proton in the same prefix is safe.",
   "category": "compattools",
   "icon": "https://raw.githubusercontent.com/geeksville/armor/44e58b8757d93365eeb348b31df662bd07210e17/assets/armor-icon.svg",
-  "devices": [["SM8750"]],
+  "devices": [["SM7750", "SM8250", "SM8550", "SM8650", "SM8750"]],
   "install": {
     "type": "compattool",
     "from": "windows",
@@ -199,7 +199,7 @@ to a fork commit that has `assets/armor-icon.svg`.
 | Proton SDK build ~4 h | ccache in the fork; path-triggered workflow; prerelease iteration; armada's 300-min timeout copied |
 | clang/ARM64EC unavailable on ubuntu-24.04-arm | Verify in the translators job; fallbacks: devcontainer container image, or upstream's macos-15 recipe |
 | GPL-3.0-only Armor binaries redistributed | `LICENSE.armor` + source URL/tag in tarball and notes; release notes list all source commits |
-| Armor needs newer ARMv8.4/8.5 features | Catalog `devices: [["SM8750"]]` initially; check 8 Gen 2/3 before widening |
+| Armor needs newer ARMv8.4/8.5 features | Catalog `devices` lists every supported SoC (`SM7750`, `SM8250`, `SM8550`, `SM8650`, `SM8750` — armadaos.dev/devices/supported-devices); widen/trim there if hardware proves otherwise |
 | Game fixes' `fex` settings inherited via `FEX_*` env | Documented; verify one fixed title under Armor; explicit mapping in Phase 4 |
 | Store calls `/releases/latest` on the fork | Use `releases?per_page=20` so translator-only releases cannot shadow the tool release |
 
