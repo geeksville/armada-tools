@@ -120,7 +120,7 @@ source pointer), `compatibilitytool.vdf` display name "Armor Proton",
   "note": "Experimental on Armada OS. Choose it under a game's Properties > Compatibility. Switching a game back to Armada Proton in the same prefix is safe.",
   "category": "compattools",
   "icon": "https://raw.githubusercontent.com/geeksville/armor/44e58b8757d93365eeb348b31df662bd07210e17/assets/armor-icon.svg",
-  "devices": [["SM7750", "SM8250", "SM8550", "SM8650", "SM8750"]],
+  "devices": [["SM7750", "SM8550", "SM8650", "SM8750"]],
   "install": {
     "type": "compattool",
     "from": "windows",
@@ -199,7 +199,7 @@ to a fork commit that has `assets/armor-icon.svg`.
 | Proton SDK build ~4 h | ccache in the fork; path-triggered workflow; prerelease iteration; armada's 300-min timeout copied |
 | clang/ARM64EC unavailable on ubuntu-24.04-arm | Verify in the translators job; fallbacks: devcontainer container image, or upstream's macos-15 recipe |
 | GPL-3.0-only Armor binaries redistributed | `LICENSE.armor` + source URL/tag in tarball and notes; release notes list all source commits |
-| Armor needs newer ARMv8.4/8.5 features | Catalog `devices` lists every supported SoC (`SM7750`, `SM8250`, `SM8550`, `SM8650`, `SM8750` — armadaos.dev/devices/supported-devices); widen/trim there if hardware proves otherwise |
+| Armor needs newer ARMv8.4/8.5 features | Catalog `devices` lists the ARMv9 supported SoCs (`SM7750`, `SM8550`, `SM8650`, `SM8750`); SM8250 (ARMv8.2 A77/A55) is excluded — it lacks LSE2/LRCPC2/FlagM/FRINTTS, so Armor's `ProcessInit` fails there |
 | Game fixes' `fex` settings inherited via `FEX_*` env | Documented; verify one fixed title under Armor; explicit mapping in Phase 4 |
 | Store calls `/releases/latest` on the fork | Use `releases?per_page=20` so translator-only releases cannot shadow the tool release |
 
@@ -292,8 +292,8 @@ and Snapdragon 8 Elite (SM8750, odin3). Mapping to the armadaos.dev supported So
 
 So SM8250 devices (Retroid Pocket 5/Mini/Flip 2, MANGMI AIR Y Pro/Pocket Max, AYN
 Thor Lite, AYANEO Pocket MICRO 2) would show "Armor Proton" and games would fail
-to start — recommended to drop SM8250 from the catalog `devices` list (left in
-place pending the owner's call).
+to start — **SM8250 is excluded from the catalog `devices` list**
+(`["SM7750", "SM8550", "SM8650", "SM8750"]`).
 
 ### CI build (2026-12-26) and FEX packaging
 - Pushed `geeksville/armor` `armor-proton` → run **51861632519** `success` in ~1h25m
