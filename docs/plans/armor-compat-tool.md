@@ -274,8 +274,34 @@ rewritten) proved the runtime path without waiting for a full Proton build:
   by Proton 11 on its next launch; the two translator links point at
   armada-proton's FEX DLLs), Factorio mapping still `armada-proton`, no games
   running. `~/armor-proton-smoke/` (16 MB) keeps the smoke scripts and logs.
-- Not yet done: the real Proton SDK build (`tools/build-local.sh` / CI) and the
-  Store install path.
+### CI build (2026-12-26) and FEX packaging
+- Pushed `geeksville/armor` `armor-proton` → run **51861632519** `success` in ~1h25m
+  (fresh ccache). `translators` job built both DLLs on `ubuntu-24.04-arm` (`clang 18`
+  accepted `--target=arm64ec-pc-windows-msvc`); `tool` job built the Proton SDK image,
+  packaged, `check-release.py` passed, and published the mutable
+  `armor-proton-prerelease` (assets `armor-proton.tar.gz` 640 MB + `.sha256`).
+  CI-built DLLs: `libarm64ecarmor.dll` `83a56813…` (differs from the devcontainer
+  build `e029c277…` — different clang; same `build_tag cd1c855450fa82bd`),
+  `libwow64armor.dll` `6a1236e5…` (identical to local).
+- Verified the release tarball (`sha256sum -c` OK, `check-release.py` OK) by installing
+  it as `compatibilitytools.d/armor-proton` on odin3 and running the Factorio CLI
+  benchmark: Armor banner/stats, `/proc/<pid>/maps` =
+  `compatibilitytools.d/armor-proton/…/libarm64ecfex.dll`, **no** FEX `.so` mapped,
+  `Performed 100 updates in 1473 ms`, checksum `4238788763`.
+- **FEX in the release notes:** they list armada-proton's Proton build inputs, which
+  include the FEX submodule and `patches/FEX/*` — the notes were confused with "FEX
+  ships in the tool". Two fixes: `build.sh` now deletes the FEX runtime files Proton
+  builds (`files/lib/wine/aarch64-unix/lib{arm64ec,wow64}fex.so`, `files/share/fex-emu/`;
+  verified on device that removing them keeps Armor working) and rewrites the notes to
+  say Armor is the translator and the FEX inputs are inert; `check-release.py` rejects
+  a tarball carrying those FEX runtime files (the old tarball fails as expected).
+  The FEX patches are still applied at build time (armada-proton's tested patch set).
+- Steam GUI: the tool dir installed from the CI tarball is at
+  `~/.local/share/Steam/compatibilitytools.d/armor-proton` (FEX runtime files removed
+  there by hand until the next prerelease rebuild); Steam only scans
+  `compatibilitytools.d` at startup, so a restart shows "Armor Proton". The Store path
+  still needs the `armor-compat-tool` PR merged.
+- Not yet done: rebuild/release with the FEX cleanup, Store install path.
 
 ## Status
 
