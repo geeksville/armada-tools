@@ -124,7 +124,7 @@ source pointer), `compatibilitytool.vdf` display name "Armor Proton",
   "install": {
     "type": "compattool",
     "from": "windows",
-    "releases": "https://api.github.com/repos/geeksville/armor/releases?per_page=20",
+    "releases": "https://api.github.com/repos/geeksville/armor/releases?per_page=100",
     "asset": "^armor-proton\\.tar\\.gz$",
     "checksum": "^armor-proton\\.tar\\.gz\\.sha256$",
     "path": "armor-proton",
@@ -133,11 +133,14 @@ source pointer), `compatibilitytool.vdf` display name "Armor Proton",
 }
 ```
 
-`releases?per_page=20` (not `/latest`): the fork's release page also carries
-translator releases, and `resolve_release` picks the newest release *that has a
-matching asset*. `devices` gates to Snapdragon 8 Elite for now (Armor needs
-LSE2/LRCPC2/FlagM/AFP; widen after a hardware check). `icon` is a raw URL pinned
-to a fork commit that has `assets/armor-icon.svg`.
+`releases?per_page=100` (the API maximum; not `/latest`, which returns one
+release without matching assets): `resolve_release` picks the newest release
+*that has a matching asset* from the page. The fork's release workflow publishes
+only `armor-proton*` releases (translator binaries are workflow artifacts, not
+releases), so the page is tool-only today; 100 entries is the most the installed
+Store's single-request `resolve_release` can read. `devices` lists the ARMv9
+supported SoCs (`SM7750`, `SM8550`, `SM8650`, `SM8750`). `icon` is a raw URL
+pinned to a fork commit that has `assets/armor-icon.svg`.
 
 ## Phases
 
@@ -201,7 +204,7 @@ to a fork commit that has `assets/armor-icon.svg`.
 | GPL-3.0-only Armor binaries redistributed | `LICENSE.armor` + source URL/tag in tarball and notes; release notes list all source commits |
 | Armor needs newer ARMv8.4/8.5 features | Catalog `devices` lists the ARMv9 supported SoCs (`SM7750`, `SM8550`, `SM8650`, `SM8750`); SM8250 (ARMv8.2 A77/A55) is excluded — it lacks LSE2/LRCPC2/FlagM/FRINTTS, so Armor's `ProcessInit` fails there |
 | Game fixes' `fex` settings inherited via `FEX_*` env | Documented; verify one fixed title under Armor; explicit mapping in Phase 4 |
-| Store calls `/releases/latest` on the fork | Use `releases?per_page=20` so translator-only releases cannot shadow the tool release |
+| Shared release page on the fork | `releases?per_page=100` (API max) + the workflow publishes only `armor-proton*` releases (translators are CI artifacts); `resolve_release` in shipped Stores reads one page only |
 
 ### Local smoke results (2026-12-25, before the CI build)
 A local tree-assembly smoke on `odin3` (the exact post-`make all` steps of
