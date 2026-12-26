@@ -274,6 +274,27 @@ rewritten) proved the runtime path without waiting for a full Proton build:
   by Proton 11 on its next launch; the two translator links point at
   armada-proton's FEX DLLs), Factorio mapping still `armada-proton`, no games
   running. `~/armor-proton-smoke/` (16 MB) keeps the smoke scripts and logs.
+### CPU baseline check for the `devices` list (2026-12-26)
+Armor's runtime requires `HostFeatures::meets_baseline()` — **LSE, LSE2, LRCPC2,
+FlagM, FRINTTS** (`crates/armor-runtime/src/host.rs`; ID registers read in
+`crates/armor-arm64ec/src/armor.rs`; standard build's `ProcessInit` returns
+`STATUS_NOT_SUPPORTED` below baseline, the WoW64 DLL ends the process). Documented
+tested hosts (`docs/runtime.md` §0): Snapdragon 8 Gen 2 (QCS8550, Retroid Pocket 6)
+and Snapdragon 8 Elite (SM8750, odin3). Mapping to the armadaos.dev supported SoCs:
+
+| SoC | Cores | Armor baseline | Note |
+| --- | --- | --- | --- |
+| SM8750 (8 Elite, Oryon) | ARMv9 | ✓ (+FlagM2, AFP) | tested on odin3 (`lse/lse2/lrcpc2/flagm/flagm2/frintts/afp = 1`) |
+| SM8650 (8 Gen 3) | Cortex-X4/A720/A520, ARMv9.2 | probably ✓ | same core family as 8 Gen 2, untested |
+| SM8550 (8 Gen 2) | Cortex-X3/A715/A510, ARMv9 | ✓ | Armor's own test device (Retroid Pocket 6); no AFP, handled |
+| SM7750 (7 Gen 4 / 7+ Gen 3 class) | A7xx/A520, ARMv9.2 | probably ✓ | untested; least certain of the four |
+| SM8250 (865/870) | Cortex-A77/A55, **ARMv8.2** | **✗** | no LSE2/LRCPC2/FlagM/FRINTTS → Armor refuses x64 code |
+
+So SM8250 devices (Retroid Pocket 5/Mini/Flip 2, MANGMI AIR Y Pro/Pocket Max, AYN
+Thor Lite, AYANEO Pocket MICRO 2) would show "Armor Proton" and games would fail
+to start — recommended to drop SM8250 from the catalog `devices` list (left in
+place pending the owner's call).
+
 ### CI build (2026-12-26) and FEX packaging
 - Pushed `geeksville/armor` `armor-proton` → run **51861632519** `success` in ~1h25m
   (fresh ccache). `translators` job built both DLLs on `ubuntu-24.04-arm` (`clang 18`
