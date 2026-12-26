@@ -317,6 +317,18 @@ to start — **SM8250 is excluded from the catalog `devices` list**
   say Armor is the translator and the FEX inputs are inert; `check-release.py` rejects
   a tarball carrying those FEX runtime files (the old tarball fails as expected).
   The FEX patches are still applied at build time (armada-proton's tested patch set).
+- **Store install path exercised with the real engine** (`tools/scratch/armada-store-install-test.py`,
+  sandboxed temp home, 2026-12-26): `catalog.entry_problem` OK for the catalog
+  entry; `resolve_release` on the real `geeksville/armor` feed picked
+  `armor-proton-prerelease` + `armor-proton.tar.gz` + `.sha256`;
+  `install_component` downloaded, verified checksum, extracted with
+  `filter="data"`, passed `_compat_tool_payload`, rewrote
+  `compatibilitytool.vdf` to name `armor-proton` / display "Armor Proton" /
+  windows→linux, and published to `~/.local/share/Steam/compatibilitytools.d/armor-proton`;
+  installed translator DLL hashes matched `armor-build-info.json`;
+  `remove_component` removed it. That run used the first prerelease asset
+  (before the FEX cleanup), so the FEX runtime files were still present as
+  expected — the `EXPECT_CLEAN=1` re-run is due after the rebuild publishes.
 - Steam GUI: the tool dir installed from the CI tarball is at
   `~/.local/share/Steam/compatibilitytools.d/armor-proton` (FEX runtime files removed
   there by hand until the next prerelease rebuild); Steam only scans
