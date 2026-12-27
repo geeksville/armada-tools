@@ -58,6 +58,7 @@ install.py, projects.json  clone/update projects/ (no submodules)
 | `.clinerules/skills/debug-stacked-runtimes/SKILL.md` | deciding which layer owns a failure (game / Wine / FEX / driver / compositor) |
 | `.clinerules/skills/target-container-build/SKILL.md` | building/patching/instrumenting a system library on the device in a podman container |
 | `.clinerules/skills/mac-on-arm-linux/SKILL.md` | Machlator: macOS arm64 games on ARM64 Linux, patches, debugging |
+| `.clinerules/skills/asterwake-debug/SKILL.md` | Asterwake: bare Linux build, Steam Game Mode launching, DM_KEYS/DM_CTL/DM_LOG, NPU fallback testing, Vulkan/Turnip debugging |
 | `.clinerules/skills/armor-translator/SKILL.md` | Armor translator: build, prefix swap, diagnostics, optimization rules |
 | `.clinerules/skills/reverse-engineering/SKILL.md` | reimplementing or stubbing a vendor native, JNI/probes |
 
