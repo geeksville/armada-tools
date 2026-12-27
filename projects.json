@@ -30,6 +30,12 @@
       "branch": "pr-vela-vk-handback",
       "notes": "NPU upscaling / FSR 4; PR branches pr-enshrouded, pr-vela-fgeable, pr-vela-vk-handback"
     },
+    "asterwake": {
+      "kind": "upstream",
+      "upstream": "https://github.com/Link-248/asterwake.git",
+      "branch": "main",
+      "notes": "Switch 2 / Switch 1 game host (the Banana Native line, with its own linux/ host); bare build + run: workstreams/asterwake"
+    },
     "banananative": {
       "kind": "upstream",
       "upstream": "https://git.eden-emu.dev/Wick3dPhant0m/BananaNative.git",

@@ -1,0 +1,29 @@
+# Build image for Asterwake's aarch64 Linux host (nxhost) on a device.
+#
+# The package list mirrors upstream's linux/Dockerfile (the cross image of linux/build.sh)
+# without the cross toolchain - the build runs natively on the device - plus what
+# linux/appimage/build-appimage.sh needs for the AppDir (rsvg-convert, fontTools), the
+# packer (spirv-tools: spirv-val) and the .NET 10 SDK that linux-pack.sh pins (dotnet
+# publish of the shader translator when its sources are ahead of the lock).
+#
+#   podman build -t asterwake-build:24.04 workstreams/asterwake/container
+#
+# Built on the device by `asterwake-bare.sh build` when it is missing; the device's /usr is
+# never touched (see the target-container-build skill).
+FROM ubuntu:24.04
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      build-essential ca-certificates clang cmake curl git librsvg2-bin lld llvm make \
+      ninja-build pkg-config python3 python3-venv python3-fonttools spirv-tools tar xz-utils \
+      libasound2-dev libdbus-1-dev libdecor-0-dev libdrm-dev libpipewire-0.3-dev \
+      libpulse-dev libudev-dev libvulkan-dev libwayland-dev libx11-dev libxcb1-dev \
+      libxcursor-dev libxext-dev libxfixes-dev libxi-dev libxkbcommon-dev libxrandr-dev \
+      libxss-dev wayland-protocols zlib1g-dev \
+ && rm -rf /var/lib/apt/lists/*
+# .NET 10 SDK 10.0.404, the pin of upstream linux/tools/linux-pack.sh (sha512 from there, arm64)
+RUN curl -fsSL -o /tmp/dotnet-sdk.tar.gz \
+      https://builds.dotnet.microsoft.com/dotnet/Sdk/10.0.404/dotnet-sdk-10.0.404-linux-arm64.tar.gz \
+ && echo "3533a3869da219cac45c567aadac3d8e96cdf1c6a04fe1c1d5fdeefea5d45af8424488f0144730d11b4a751f7ad546fb11e4c2b2725cd8401efee726711f8f11  /tmp/dotnet-sdk.tar.gz" | sha512sum -c - \
+ && mkdir -p /opt/dotnet && tar -xzf /tmp/dotnet-sdk.tar.gz -C /opt/dotnet && rm /tmp/dotnet-sdk.tar.gz
+ENV DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 DOTNET_ROOT=/opt/dotnet
+ENV PATH=/opt/dotnet:$PATH

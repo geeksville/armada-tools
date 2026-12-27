@@ -70,6 +70,26 @@ Upstream `zrprod9-cmyk/vela`, fork `geeksville/vela`. PR branches `pr-enshrouded
 `pr-vela-fgeable`, `pr-vela-vk-handback`, `pr-dxgi-spoof-arm64ec`. Notes:
 `docs/plans/enshrouded-optim.md`, `docs/bug-reports/pr-vela-*.md`.
 
+### `asterwake` — Switch 2 / Switch 1 games natively on ARM64 Linux
+
+Upstream `Link-248/asterwake` (`kind: upstream`, branch `main`), the Banana Native line with
+its own Linux host (`linux/`): the game's ARM64 code runs natively, graphics go to
+Vulkan/Turnip, packs are prepared from your own `.nup` dump. Its lineage is nativizer →
+Banana Native → Asterwake, and its `linux/` tree is close to `banananative`'s, with two
+differences that matter here: **one host per game** (`linux/build/<title ID>/nxhost_<title ID>`,
+the profile is compiled in) and no FFmpeg/AAC decoder. Build and run it bare (no AppImage):
+
+```bash
+workstreams/asterwake/tools/asterwake-bare.sh sync     # device tree ~/asterwake/src = main + clone diff
+workstreams/asterwake/tools/asterwake-bare.sh build    # podman on odin3: SDL3, nxhost_<ID>, AppDir
+workstreams/asterwake/tools/asterwake-bare.sh selftest # Vulkan self-test of the host (no game needed)
+workstreams/asterwake/tools/asterwake-bare.sh prepare <game.nup>   # packer in the container
+workstreams/asterwake/tools/asterwake-bare.sh run <pack folder>
+```
+
+`ASTERWAKE_IDS` picks the games built into the AppDir (default `0400C3F00006E000`, Mario
+Kart World). Notes and device details: `workstreams/asterwake/README.md`.
+
 ### `banananative` — Switch games natively on ARM64 Linux
 
 Upstream `Wick3dPhant0m/BananaNative` on the `android` branch (`kind: upstream`).

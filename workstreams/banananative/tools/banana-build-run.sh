@@ -12,6 +12,8 @@ if ! podman image exists "$IMAGE" >/dev/null 2>&1; then
   podman build -t "$IMAGE" -f "$W/container/Containerfile" "$W/container"
 fi
 echo "== building in $IMAGE at $(date -u +%FT%TZ)"
-podman run --rm -v "$W:/w:Z" -w /w/src -e HOME=/w/home \
+# --userns=keep-id: what the build downloads and unpacks (the .NET SDK for BANANA_XLATE_LIB) would
+# otherwise keep its archive ownership, which the user cannot remove afterwards.
+podman run --rm --userns=keep-id -v "$W:/w:Z" -w /w/src -e HOME=/w/home \
   -e BANANA_IDS="${BANANA_IDS:-}" -e BANANA_XLATE_LIB="${BANANA_XLATE_LIB:-0}" -e JOBS="${JOBS:-}" \
   "$IMAGE" bash /w/bin/banana-build.sh

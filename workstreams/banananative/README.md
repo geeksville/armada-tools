@@ -127,3 +127,8 @@ a pack, `games` and `prepare` are AppRun's own commands (`--games`, `--prepare`)
 - The AppImage build (`projects/banananative-appimage/build.sh`) itself needs Docker and
   `rsvg-convert` (and a .NET 10 SDK when the translator is behind) on an x86_64 machine —
   the devcontainer has no Docker runtime by default (`docs/devcontainer.md`).
+- Asterwake (`workstreams/asterwake/`) is the successor in the same line; its `AppRun` moves
+  `~/.local/share/banananative`, `~/.config/banananative` and `~/Games/BananaNative` to the
+  `asterwake`/`Asterwake` names on first start and leaves symlinks behind, so running it on
+  odin3 renames the directories this workstream created (they keep working through the
+  links; a BananaNative `prepare` then sets up its packer env again).

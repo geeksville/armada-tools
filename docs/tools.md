@@ -92,6 +92,18 @@ Small probe experiments and recon tools (moved from nativizer's `probes/`).
 | `banana-dev.sh` | Device-side: run the staged `AppDir/AppRun` bare with the KDE session's `WAYLAND_DISPLAY`/`DISPLAY`/dbus env | device, KDE session |
 | `container/Containerfile` | Ubuntu 24.04 aarch64 image: clang/cmake/ninja/glslc/spirv-tools, SDL3/FFmpeg build deps, rsvg-convert, fontTools, .NET 10 SDK (pinned) | podman on device |
 
+## `workstreams/asterwake/tools/` — Asterwake bare build
+
+| Tool | Does | Needs |
+| --- | --- | --- |
+| `asterwake-bare.sh` | Workstation driver for the bare (no AppImage) Asterwake host on the device: `sync`, `build`, `status`, `logs`, `selftest`, `games`, `list`, `prepare`, `run`, `install` | device (ssh), `projects/asterwake` clone |
+| `asterwake-sync.sh` | Device-side: `~/asterwake/src` at upstream `main` + the clone's own diff (keeps `linux/build`) | device, git, network |
+| `asterwake-build-run.sh` | Device-side, under `systemd-run --user`: builds the container image if missing, then runs `asterwake-build.sh` in it | device, podman |
+| `asterwake-build.sh` | In the container: shader-chain lock/headers, SDL3, one `nxhost_<ID>` per game, then the AppDir of `linux/appimage/build-appimage.sh` (no appimagetool) | `container/Containerfile` image, network first time |
+| `asterwake-pack.sh` | Device-side: prepare a pack with `linux/tools/linux-pack.sh` in the container (the device's Python 3.15 has no lz4 wheel); the game file's folder is mounted at `/games` | device, podman, a `.nup` |
+| `asterwake-dev.sh` | Device-side: run the staged `AppDir/AppRun` bare with the KDE session's `WAYLAND_DISPLAY`/`DISPLAY`/dbus env | device, KDE session |
+| `container/Containerfile` | Ubuntu 24.04 aarch64 image: clang/cmake/ninja, SDL3 build deps, spirv-tools, rsvg-convert, fontTools, .NET 10 SDK (pinned) | podman on device |
+
 ## Repo utilities
 
 | Tool | Does |
