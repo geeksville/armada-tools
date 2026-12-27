@@ -34,7 +34,8 @@
   successor (Switch 2 + Switch 1), same bare-on-device approach, one host per game
   (`ASTERWAKE_IDS`); `workstreams/asterwake/tools/asterwake-bare.sh`
   sync/build/selftest/prepare/run. Packer runs in the build container (odin3 Python 3.15 has
-  no lz4 wheel).
+  no lz4 wheel); `xlate-lib` for packing on every core. Ocarina of Time
+  (`0400486024DEC000`) packed and running at 60 fps.
 - **Vela** (`projects/vela`, `docs/plans/enshrouded-optim.md`,
   `docs/bug-reports/pr-vela-*.md`): FSR4 NPU upscaling; PR branches
   `pr-enshrouded`, `pr-vela-fgeable`, `pr-vela-vk-handback`, `pr-dxgi-spoof-arm64ec`.

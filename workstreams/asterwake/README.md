@@ -57,11 +57,20 @@ Preparing and playing (a dump named with its title ID in brackets, as upstream e
 workstreams/asterwake/tools/asterwake-bare.sh prepare "Games/Game [0400C3F00006E000] v1.0.0.nup"
 workstreams/asterwake/tools/asterwake-bare.sh games        # the pack appears with its folder
 workstreams/asterwake/tools/asterwake-bare.sh run "<pack folder>"
+
+# a long pack: detached, then follow its log
+workstreams/asterwake/tools/asterwake-bare.sh prepare --detach "Games/roms/Game.nup" -j 4 -J 6
+workstreams/asterwake/tools/asterwake-bare.sh logs -f pack
+
+# optional, once per source tree: the translator as a library, so packing uses every core
+# (Mario Kart World: 169 s instead of 405 s upstream; see "What is in the build")
+workstreams/asterwake/tools/asterwake-bare.sh xlate-lib
 ```
 
 `prepare` takes the packer's own options after the file (`--program 1` for a paired NUP,
 `-j 4 -J 6`, `--out ...`); with no `--out` the pack goes to `<title ID>-work/android-pack`
 beside the `.nup`. `run <pack folder> [game file]` is AppRun's own invocation.
+
 
 ## What lands on the device
 
@@ -98,6 +107,19 @@ beside the `.nup`. `run <pack folder> [game file]` is AppRun's own invocation.
   environment lives in the container's HOME (`~/asterwake/home`). AppRun's own **Prepare**
   (the picker window) still uses the device's Python and so will not set up there; use
   `asterwake-bare.sh prepare`.
+- **Packing on every core.** The shader build runs its Python half in one worker interpreter
+  per core when it has the translator **library** (`linux-pack.sh lib`) and SPIRV-Tools'
+  **shared** library; those workers need Python 3.14 (`concurrent.interpreters`), which the
+  container's 3.12 lacks. `asterwake-pack-run.sh` therefore makes the packer's venv from a
+  pinned python-build-standalone **3.14.11** (sha256 checked; the same pin the BananaNative
+  community build uses), and `asterwake-bare.sh xlate-lib` builds the translator library in
+  the container and stages the device's `libSPIRV-Tools-shared.so` (from
+  `spirv-tools-libs`, which loads in the Ubuntu 24.04 container) at
+  `~/asterwake/home/share/`, where `asterwake-pack-run.sh` points `SPIRV_VAL`. The packer's
+  log then says `shader build: the translator and SPIRV-Tools libraries, 8 worker
+  interpreters`; without `xlate-lib` it says `the translator program, on about one core for
+  its Python half`.
+
 
 ## State (2026-12-27)
 
@@ -116,6 +138,42 @@ beside the `.nup`. `run <pack folder> [game file]` is AppRun's own invocation.
 - Not yet: an actual dump/pack/play (no `.nup` on the device); the Zenity/PyQt6 picker
   window; `linux-pack.sh lib` (translator library for multi-core packing — the Prepare log
   says "the translator program, on about one core for its Python half").
+
+### Ocarina of Time ran (2026-12-27)
+
+`~/Games/roms/The_Legend_of_Zelda_Ocarina_of_Time_U1.1.1.nup` (25.6 GB, title ID
+`0400486024DEC000`, update v131072):
+
+- `ASTERWAKE_IDS="0400C3F00006E000 0400486024DEC000" asterwake-bare.sh build` → second host in
+  the AppDir (`nxhost_0400486024DEC000`, selftest passed).
+- `asterwake-bare.sh xlate-lib` (translator library
+  `~/asterwake/home/.local/share/asterwake/packer/xlate/c0c47441d7956834/libdmsh_xlate.so` +
+  the device's `libSPIRV-Tools-shared.so` staged in `~/asterwake/home/share/`).
+- `asterwake-bare.sh prepare --detach "Games/roms/The_Legend_of_Zelda_Ocarina_of_Time_U1.1.1.nup" -j 4 -J 6`
+  → code rewrite (main/subsdk0/sdk), 42,848 shaders translated (the shader split from the
+  25.6 GB dump took a few minutes; the library form kept ~30-35 shaders/s), pack
+  `~/Games/roms/0400486024DEC000-work/android-pack` (784 MB, `shaders/v-afeb2fcd504c`).
+  Without `xlate-lib` the same build was ~17 shaders/s.
+- Run: `asterwake-bare.sh run <pack> <nup>` (the `.nup` must be the second argument: AppRun's
+  `find_nup` wants the title ID in brackets in the file name). Started under
+  `systemd-run --user --setenv=DM_VK_PREPARE_MAX_S=90` so the boot hold ends after 90 s and
+  the prewarm threads continue beside the game; without it the hold waits for its list.
+  - `fps: 60.0 game frames a second, 60.0 presented` at the title/menus; once the 3D scene
+    starts `fps: 37.0–37.2 (27.0 ms)` with 11.5 GB of 14.9 GB RAM used (3.4 GB available),
+    `[longframe]` 364 times.
+  - Stress-testing knobs (all in the host, shared with the Mac/Android hosts, no OoT route
+    exists yet): `NX_OVERLAY=1` (MangoHud on screen: fps, frametime, temps, ram),
+    `DM_KEYS="<s>:A+Down~0.5,..."` or `=@<file>` scripted input, `DM_REC=<file>` to record your
+    own pad input as `DM_KEYS` steps, `DM_NVN_TSV=<file>` (+`DM_NVN_TSV_CALLS=0`) per-frame
+    timing rows and a `[nvn] timing up to frame N` p50/p95/max line every 300 frames (later
+    ones need `DM_LOG=perf`), `DM_CTL=<file>` with `shot <png>` for screenshots.
+    `scripts/bench.py` (routes in `dm/games/<id>/bench.tsv`) is Mac-host only and only
+    Breath of the Wild has routes (`zora-pan`, `zora-stand`, `probe`).
+  - Prewarm: 5,596 pipeline keys; the first start built ~100 in 2 min, the second run found
+    4,091 in the saved pipeline cache (`~/.local/share/asterwake/0400486024DEC000/temp/vk_pipelines-fp0.bin`)
+    and built 2,104 in 90 s (`prepare: the game goes on ...`), the rest on the frame path.
+  - The only `[RED]` line is `replay thread priority -8 ... errno 13` (a hard limit on the
+    device, harmless).
 
 ## Device notes
 
