@@ -1,0 +1,40 @@
+From 702c0e2dd357da95560f9562fa5249fcbbfcda68 Mon Sep 17 00:00:00 2001
+From: Kevin Hester <kevinh@geeksville.com>
+Date: Sun, 27 Dec 2026 18:25:54 +0000
+Subject: [PATCH 6/6] linux: default DM_VK_NDSR_NPU_ASYNC=0 (sync) to prevent
+ OoT transition whiteout
+
+---
+ dm/gfx/vk_android/vka_armada_npusr.c | 2 +-
+ dm/gfx/vk_android/vka_switches.h     | 2 +-
+ 2 files changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/dm/gfx/vk_android/vka_armada_npusr.c b/dm/gfx/vk_android/vka_armada_npusr.c
+index 3a32303d..0d608ff0 100644
+--- a/dm/gfx/vk_android/vka_armada_npusr.c
++++ b/dm/gfx/vk_android/vka_armada_npusr.c
+@@ -542,7 +542,7 @@ int vka_armada_ndsr_npu(VkCommandBuffer cb, VkImageView va, VkImageLayout la,
+     if (vk.vkGetEventStatus(V.dev, G.e1[slot]) == VK_EVENT_SET) vk.vkResetEvent(V.dev, G.e1[slot]);
+     if (vk.vkGetEventStatus(V.dev, G.e2[slot]) == VK_EVENT_SET) vk.vkResetEvent(V.dev, G.e2[slot]);
+ 
+-    int want_async = G.has_pp2 && (VKA_ENV("DM_VK_NDSR_NPU_ASYNC", 1) != 0);
++    int want_async = G.has_pp2 && (VKA_ENV("DM_VK_NDSR_NPU_ASYNC", 0) != 0);
+     uint64_t cur_frame = vka_rp_frame();
+     int use_async = want_async && G.async_pend && G.pend_gen == G.gen && (cur_frame == G.pend_frame + 1);
+     int buf_slot = use_async ? (G.pend_buf_slot ^ 1) : (G.has_pp2 ? (int)(G.seq & 1u) : 0);
+diff --git a/dm/gfx/vk_android/vka_switches.h b/dm/gfx/vk_android/vka_switches.h
+index 4ab0c2bb..809f62e2 100644
+--- a/dm/gfx/vk_android/vka_switches.h
++++ b/dm/gfx/vk_android/vka_switches.h
+@@ -317,7 +317,7 @@
+     X(DM_VK_NANSCAN_STEP,        VKS_AT_USE, restart, nan, "", 0, "=<n>: with DM_VK_NANSCAN=2, the pass is ended and scanned after every n draws") \
+     X(DM_VK_NDSR,                4, live, present, "", 0, "NDSR replacement, including experimental FSR 4.1 Lite (5) and Armada NPU SR (6)") \
+     X(DM_VK_NDSR_INPUT,          VKS_AT_USE, live, present, "", 0, "linear / sqrt: what the NDSR network's input holds when DM_VK_NDSR replaces it; sqrt squares the result") \
+-    X(DM_VK_NDSR_NPU_ASYNC,      1, live, present, "", 0, "Armada NPU SR 1-frame async overlap (1 = default when pp2 available, 0 = same-frame sync)") \
++    X(DM_VK_NDSR_NPU_ASYNC,      0, live, present, "", 0, "Armada NPU SR 1-frame async overlap (0 = same-frame sync default, 1 = experimental 1-frame async)") \
+     X(DM_VK_NDSR_NPU_MODEL,      VKS_AT_USE, live, present, "", 0, "Armada NPU SR model for DM_VK_NDSR=6: balanced (cunny_4x32), hq (cunny_8x32), fast (qsr), light (sesr)") \
+     X(DM_VK_NDSR_NPU_TONEMAP,    0, live, present, "", 0, "Armada NPU SR HDR tone-map for DM_VK_NDSR=6: 0 direct sqrt [0,1] (default), 1 bounded-HDR max, 2 bounded-HDR luma") \
+     X(DM_VK_NDSR_SHARP,          0.25, live, present, "", 0, "=<stops>: how much FSR sharpens after scaling up in place of the neural upscaler: 0 the most, each stop...") \
+-- 
+2.56.1
+

@@ -1,0 +1,71 @@
+From 147f04c6cdcca4f6a3e2f700ebf5730a79dcdb86 Mon Sep 17 00:00:00 2001
+From: Kevin Hester <kevinh@geeksville.com>
+Date: Sun, 27 Dec 2026 17:25:16 +0000
+Subject: [PATCH 2/6] linux: enable Turnip/profile shader and replay
+ optimizations by default
+
+---
+ linux/host/main_linux.c | 32 +++++++++++++++++++++++++++++++-
+ 1 file changed, 31 insertions(+), 1 deletion(-)
+
+diff --git a/linux/host/main_linux.c b/linux/host/main_linux.c
+index f1a749b7..61cdbf69 100644
+--- a/linux/host/main_linux.c
++++ b/linux/host/main_linux.c
+@@ -1,8 +1,11 @@
+-// Entry on Linux: checks the thread slot word (tls_slot.c), then runs the Vulkan selftest (--vk-selftest [frames]) or the host (the arguments dmhost takes: main.c)
++// Entry on Linux: checks the thread slot word (tls_slot.c), applies Linux/Turnip
++// performance defaults (matching game.tsv's recommended Turnip stack that Android's
++// launcher sets), then runs the Vulkan selftest (--vk-selftest [frames]) or the host.
+ #include <stdio.h>
+ #include <stdlib.h>
+ #include <string.h>
+ #include <stdint.h>
++#include "game_profile.h"
+ struct ANativeWindow;
+ int nxhost_main(int argc, char **argv);
+ int nxhost_vk_selftest(struct ANativeWindow *w, int frames);
+@@ -10,6 +13,32 @@ void *nx_tls_slot_app_addr(void);
+ struct ANativeWindow *nx_linux_window(void);   // front_sdl.c
+ void nxhost_set_window(struct ANativeWindow *w);
+ void companion_panel_start(void);   // companion_panel.c
++
++static void nx_linux_apply_defaults(void) {
++    // Never overwrite an explicit user or launcher env value (overwrite=0).
++    // 1. Embedded profile shader optimizations (shader_edits.bin / shader_edits_optional.bin)
++#ifdef NX_PROFILE_EDITS
++    setenv("DM_VK_PROFILE_EDITS", "1", 0);
++#endif
++    // 2. Turnip raw global memory load reuse (light-probe / global-load vertex shaders)
++    setenv("DM_VK_RAWLOAD", "1", 0);
++    // 3. GPU-side occlusion culling (VK_EXT_conditional_rendering)
++    setenv("DM_VK_RC_GPU", "1", 0);
++    // 4. Direct mesh payload reads + low-overhead replay/descriptor paths
++    // Note: DM_VK_IMG_PARK and DM_VK_MESH_OCCLUSION are intentionally left off (IMG_PARK
++    // triggered pressure-gate eviction of live GPU render targets -> white screen on odin3).
++    setenv("DM_VK_MESH_PAYLOAD_DIRECT", "1", 0);
++    setenv("DM_VK_REPLAY_HOT", "1", 0);
++    setenv("DM_VK_PUSH_DELTA", "1", 0);
++    setenv("DM_VK_FIRST_EDGES_AFTER_UPLOAD", "1", 0);
++    // Ocarina of Time specific profile tuning
++    if (!strcmp(DM_GAME_ID, "0400486024DEC000")) {
++        setenv("DM_VK_OOT_LIGHT_ATLAS_PREFETCH", "1", 0);
++        setenv("DM_OOT_FPS_UNLOCK", "1", 0);
++        setenv("DM_OOT_SHORT_YIELD", "1", 0);
++    }
++}
++
+ int nx_linux_entry(int argc, char **argv) {
+     void **tp; __asm__ volatile("mrs %0, tpidr_el0" : "=r"(tp));
+     if ((void *)(tp + 2) != nx_tls_slot_app_addr()) {
+@@ -22,6 +51,7 @@ int nx_linux_entry(int argc, char **argv) {
+         fprintf(stderr, "vk selftest: %d\n", r);
+         return r;
+     }
++    nx_linux_apply_defaults();
+     struct ANativeWindow *w = nx_linux_window(); if (w) nxhost_set_window(w);
+     companion_panel_start();   // the game's companion page on a leased second panel (NX_COMPANION)
+     return nxhost_main(argc, argv);
+-- 
+2.56.1
+

@@ -25,4 +25,24 @@ if [ -z "${WAYLAND_DISPLAY:-}" ] && [ -z "${DISPLAY:-}" ] && command -v systemct
     esac
   done < <(systemctl --user show-environment 2>/dev/null || true)
 fi
+# Over SSH in Game Mode (neither WAYLAND_DISPLAY nor DISPLAY set), pull DISPLAY from
+# gamescope-environment so SDL creates an X11 fullscreen window at the panel's 1920x1080.
+# Do NOT force gamescope's Wayland socket (gamescope-0): SDL_WINDOW_FULLSCREEN there stays
+# 1280x720 and hides behind Steam's Xwayland focus.
+if [ -z "${WAYLAND_DISPLAY:-}" ] && [ -z "${DISPLAY:-}" ]; then
+  gf=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/gamescope-environment
+  if [ -f "$gf" ]; then
+    disp=$(sed -n 's/^DISPLAY=//p' "$gf")
+    [ -z "$disp" ] || export DISPLAY="$disp"
+  fi
+fi
+# AppRun starts the host with HOME=$DATA/home (per game, ~/.local/share/asterwake/<id>/home),
+# which hides the user's own Vulkan layers and ~/homebrew from the host process. Export
+# NX_REAL_HOME for Armada runtime discovery and add real ~/.local/share to XDG_DATA_DIRS so
+# the Vulkan loader finds ~/.local/share/vulkan/implicit_layer.d/VkLayer_VELA_npu.json.
+export NX_REAL_HOME="${NX_REAL_HOME:-$HOME}"
+case " ${XDG_DATA_DIRS:-} " in
+  *":$HOME/.local/share:"*|*" $HOME/.local/share "*) ;;
+  *) export XDG_DATA_DIRS="$HOME/.local/share${XDG_DATA_DIRS:+:$XDG_DATA_DIRS}" ;;
+esac
 exec "$APPDIR/AppRun" "$@"

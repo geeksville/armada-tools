@@ -306,6 +306,20 @@ do_add() {
             chmod 777 "$mp" 2>/dev/null || true
         fi
     fi
+    # Steam stages every download in steamapps/downloading/<appid> and unpacks
+    # through steamapps/temp.  A library that was copied or moved onto the card
+    # by root (card reader, tar, cp -a in a root shell) can leave those two
+    # directories owned by root:root, and then Steam aborts every download with
+    # "Staging folder not writable (Disk write failure)".  They are scratch
+    # space, so take ownership back for the library owner when that happened.
+    local sub
+    for sub in downloading temp; do
+        if [[ -e "${mp}/steamapps/${sub}" ]] \
+            && [[ "$(stat -c %u "${mp}/steamapps/${sub}" 2>/dev/null)" != "$OWNER_UID" ]]; then
+            chown -R "${OWNER_UID}:${OWNER_GID}" "${mp}/steamapps/${sub}" 2>/dev/null \
+                && echo "sd-btrfs-mount: fixed ownership of ${mp}/steamapps/${sub}"
+        fi
+    done
     link="/run/media/${label}"
     if [[ ! -e "$link" ]]; then
         ln -s -- "$mp" "$link" 2>/dev/null || true

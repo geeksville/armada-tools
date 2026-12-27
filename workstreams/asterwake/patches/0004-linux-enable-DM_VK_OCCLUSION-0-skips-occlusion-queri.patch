@@ -1,0 +1,28 @@
+From 7d700bc39defb45288899c9e55e9b3e2818187d1 Mon Sep 17 00:00:00 2001
+From: Kevin Hester <kevinh@geeksville.com>
+Date: Sun, 27 Dec 2026 17:55:56 +0000
+Subject: [PATCH 4/6] linux: enable DM_VK_OCCLUSION=0 skips occlusion queries
+ by default
+
+---
+ linux/host/main_linux.c | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/linux/host/main_linux.c b/linux/host/main_linux.c
+index 61cdbf69..49375e1e 100644
+--- a/linux/host/main_linux.c
++++ b/linux/host/main_linux.c
+@@ -31,6 +31,10 @@ static void nx_linux_apply_defaults(void) {
+     setenv("DM_VK_REPLAY_HOT", "1", 0);
+     setenv("DM_VK_PUSH_DELTA", "1", 0);
+     setenv("DM_VK_FIRST_EDGES_AFTER_UPLOAD", "1", 0);
++    // 5. Skip per-query occlusion counting on Armada Turnip (saves ~11 ms/frame in OoT;
++    // Issue #28 Adreno 8xx hang did not reproduce on Armada Mesa 26.3.1: 4100+ frames clean).
++    setenv("DM_VK_OCCLUSION", "0", 0);
++    setenv("DM_VK_OCCLUSION_FORCE", "1", 0);
+     // Ocarina of Time specific profile tuning
+     if (!strcmp(DM_GAME_ID, "0400486024DEC000")) {
+         setenv("DM_VK_OOT_LIGHT_ATLAS_PREFETCH", "1", 0);
+-- 
+2.56.1
+

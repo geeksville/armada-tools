@@ -121,6 +121,13 @@ beside the `.nup`. `run <pack folder> [game file]` is AppRun's own invocation.
   its Python half`.
 
 
+## Upscaling (plan)
+
+`docs/plans/asterwake-upscale.md`: a Vela FSR 4 stand-in on the DLSS/NDSR path (Vela's provider +
+`VELANPU1`, the `VelaNpuCmd` marker that `VK_LAYER_VELA_npu` serves on the Hexagon NPU, as Machlator does),
+with OoT rendering its 3D at 540p (default) or 720p into a 1080p picture. `asterwake-oot.sh` currently carries
+the temporary `VK_LAYER_VELA_npusr` (spatial) settings the plan supersedes.
+
 ## State (2026-12-27)
 
 - Builds and runs on odin3 with upstream `main` @ `d9d6cf75` (`./install.py` +

@@ -53,7 +53,7 @@ cmd_sync() {
   ssh_ "mkdir -p '$w/bin' '$w/container'"
   rsync -a --delete "$here/asterwake-build.sh" "$here/asterwake-build-run.sh" "$here/asterwake-sync.sh" \
     "$here/asterwake-dev.sh" "$here/asterwake-pack.sh" "$here/asterwake-pack-run.sh" \
-    "$here/asterwake-lib.sh" "$here/asterwake-lib-run.sh" "$host:$w/bin/"
+    "$here/asterwake-lib.sh" "$here/asterwake-lib-run.sh" "$here/asterwake-oot.sh" "$host:$w/bin/"
   rsync -a --delete "$exp/container/" "$host:$w/container/"
   rsync -a "$diff" "$host:$w/local.patch"
   if [ -s "$diff" ]; then echo "asterwake-bare.sh: pushing $(git -C "$up" diff --stat "$from" -- . | tail -1)"; fi
