@@ -25,6 +25,11 @@
   `mac-on-arm-linux`): Factorio, NMS, Len's Island, Valheim working; upstream PRs
   `pr-factorio`, `pr-lens-l2`, `pr-valheim`, `pr-8fps`, etc. Base = `upstream-main`
   tracking `upstream/main` (refresh before any build/test).
+- **BananaNative** (`projects/banananative`, `banananative-appimage`,
+  `workstreams/banananative/`): Switch game host built *bare* on the device (AppDir of
+  upstream's AppImage build, run without the AppImage runtime); sync/build/selftest/prepare/run
+  via `workstreams/banananative/tools/banana-bare.sh`. odin3 in KDE/Wayland desktop mode.
+  Builds + Vulkan selftest pass; prepare env ready, no game dump yet.
 - **Vela** (`projects/vela`, `docs/plans/enshrouded-optim.md`,
   `docs/bug-reports/pr-vela-*.md`): FSR4 NPU upscaling; PR branches
   `pr-enshrouded`, `pr-vela-fgeable`, `pr-vela-vk-handback`, `pr-dxgi-spoof-arm64ec`.

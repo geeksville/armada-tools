@@ -46,6 +46,7 @@ test:
       tools/build/*.sh \
       tools/probes/inspect-steam-game.sh \
       workstreams/machlator/tools/*.sh \
+      workstreams/banananative/tools/*.sh \
       workstreams/turnip-ai/scripts/*.sh \
       .clinerules/skills/*/scripts/*.sh \
       .devcontainer/post-create.sh

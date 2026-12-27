@@ -30,6 +30,17 @@
       "branch": "pr-vela-vk-handback",
       "notes": "NPU upscaling / FSR 4; PR branches pr-enshrouded, pr-vela-fgeable, pr-vela-vk-handback"
     },
+    "banananative": {
+      "kind": "upstream",
+      "upstream": "https://git.eden-emu.dev/Wick3dPhant0m/BananaNative.git",
+      "branch": "android",
+      "notes": "Switch game host (experimental aarch64 Linux host in linux/); bare build + run: workstreams/banananative"
+    },
+    "banananative-appimage": {
+      "kind": "upstream",
+      "upstream": "https://git.eden-emu.dev/endSly/BananaNative-AppImage.git",
+      "notes": "community AppImage build (build.sh: Docker + upstream android branch) and the patches/ the bare build reuses"
+    },
     "gamescope": {
       "kind": "upstream",
       "upstream": "https://github.com/OpenGamingCollective/gamescope.git",

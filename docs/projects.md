@@ -13,7 +13,7 @@ layout and keeps clones up to date.
 ./install.py --only mesa     # opt in to non-auto projects (mesa)
 ./install.py --all           # include every manifest entry
 ./install.py --update        # fetch + fast-forward clean checkouts
-./install.py --ssh           # git@github.com: URLs instead of https
+./install.py --ssh           # git@<host>: URLs instead of https
 ./install.py --dry-run       # print the plan, change nothing
 ./install.py --workspace     # write armada-tools.code-workspace (root + clones)
 ```
@@ -69,6 +69,26 @@ Plans, recon and exported patches: `workstreams/machlator/`; skill:
 Upstream `zrprod9-cmyk/vela`, fork `geeksville/vela`. PR branches `pr-enshrouded`,
 `pr-vela-fgeable`, `pr-vela-vk-handback`, `pr-dxgi-spoof-arm64ec`. Notes:
 `docs/plans/enshrouded-optim.md`, `docs/bug-reports/pr-vela-*.md`.
+
+### `banananative` — Switch games natively on ARM64 Linux
+
+Upstream `Wick3dPhant0m/BananaNative` on the `android` branch (`kind: upstream`).
+Its `linux/` tree is an experimental aarch64 host that plays Switch game packs
+made from your own `.nup` dump (glibc, Vulkan/Turnip, SDL3). `banananative-appimage`
+(`endSly/BananaNative-AppImage`) is the community AppImage build for the same host:
+`build.sh` fetches the head of `android` into its own `build/src` (needs Docker,
+`rsvg-convert` and, when upstream's translator is behind, a .NET 10 SDK) and applies
+its `patches/`. The patches and the release steps `build.sh` does are reused for the
+bare (non-AppImage) build on the device:
+
+```bash
+workstreams/banananative/tools/banana-bare.sh sync     # device tree ~/banana/src = clone @ HEAD + patches
+workstreams/banananative/tools/banana-bare.sh build    # podman on odin3: SDL3, FFmpeg, nxhost (catalog)
+workstreams/banananative/tools/banana-bare.sh selftest # Vulkan self-test of the host (no game needed)
+workstreams/banananative/tools/banana-bare.sh run <pack folder>
+```
+
+Notes and the bare-run environment: `workstreams/banananative/README.md`.
 
 ### Reference clones
 

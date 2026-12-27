@@ -10,7 +10,7 @@ working layout:
     ./install.py --list          # manifest + clone status
     ./install.py --only armada,armor
     ./install.py --update        # fetch + fast-forward a clean checkout
-    ./install.py --ssh           # use git@github.com: URLs (needs an SSH key/agent)
+    ./install.py --ssh           # use git@<host>: URLs (needs an SSH key/agent)
     ./install.py --dry-run       # print what would happen, change nothing
     ./install.py --workspace     # also write armada-tools.code-workspace
 
@@ -53,9 +53,12 @@ def git(args, cwd=None, capture=False, check=True):
 
 
 def ssh_url(url):
-    prefix = "https://github.com/"
+    """https://<host>/<path> -> git@<host>:<path> (any host, e.g. git.eden-emu.dev)."""
+    prefix = "https://"
     if url and url.startswith(prefix):
-        return "git@github.com:" + url[len(prefix):]
+        host, sep, path = url[len(prefix):].partition("/")
+        if host and sep and path:
+            return f"git@{host}:{path}"
     return url
 
 
@@ -193,7 +196,7 @@ def print_list(manifest, projects_dir, selected=None):
         else:
             state = "not installed"
         mark = " " if selected is None or name in selected else "!"
-        print(f" {mark} {name:<10} {kind:<8} branch={branch:<22} {state}")
+        print(f" {mark} {name:<22} {kind:<8} branch={branch:<22} {state}")
         if spec.get("notes"):
             print(f"      {spec['notes']}")
 
@@ -207,7 +210,7 @@ def main(argv=None):
     ap.add_argument("--update", action="store_true",
                     help="fetch and fast-forward clean checkouts")
     ap.add_argument("--ssh", action="store_true",
-                    help="use git@github.com: URLs instead of https")
+                    help="use git@<host>: URLs instead of https")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--workspace", action="store_true",
                     help="write armada-tools.code-workspace listing the clones")

@@ -81,6 +81,17 @@ Small probe experiments and recon tools (moved from nativizer's `probes/`).
 | `run-nms.sh`, `run-pz.sh` | On-device launchers for NMS / Project Zomboid under Machlator | device |
 | `symbolize.py` | Symbolize `No Man's Sky+0x…` and `machlator+0x…` frames | local files |
 
+## `workstreams/banananative/tools/` — BananaNative bare build
+
+| Tool | Does | Needs |
+| --- | --- | --- |
+| `banana-bare.sh` | Workstation driver for the bare (no AppImage) BananaNative host on the device: `sync`, `build`, `status`, `logs`, `selftest`, `games`, `prepare`, `run`, `install` | device (ssh), `projects/banananative` + `banananative-appimage` clones |
+| `banana-sync.sh` | Device-side: `~/banana/src` at upstream `android` + the AppImage build's `patches/` + the clone's own diff (keeps `linux/build`) | device, git, network |
+| `banana-build-run.sh` | Device-side, under `systemd-run --user`: builds the container image if missing, then runs `banana-build.sh` in it | device, podman |
+| `banana-build.sh` | In the container: shader-chain headers/translator, SDL3, FFmpeg, `nxhost` (catalog), then the AppDir of `linux/appimage/build-appimage.sh` (no appimagetool) | `container/Containerfile` image, network first time |
+| `banana-dev.sh` | Device-side: run the staged `AppDir/AppRun` bare with the KDE session's `WAYLAND_DISPLAY`/`DISPLAY`/dbus env | device, KDE session |
+| `container/Containerfile` | Ubuntu 24.04 aarch64 image: clang/cmake/ninja/glslc/spirv-tools, SDL3/FFmpeg build deps, rsvg-convert, fontTools, .NET 10 SDK (pinned) | podman on device |
+
 ## Repo utilities
 
 | Tool | Does |

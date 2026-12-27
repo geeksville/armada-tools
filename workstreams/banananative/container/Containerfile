@@ -1,0 +1,30 @@
+# Build image for the bare BananaNative Linux host (nxhost) on an aarch64 device.
+#
+# The package list mirrors upstream's linux/Dockerfile (the cross image of linux/build.sh)
+# without the cross toolchain - the build runs natively on the device - plus what
+# upstream's linux/appimage/build-appimage.sh needs for the AppDir (rsvg-convert,
+# fontTools, binutils/zstd for the pinned spirv-val deb) and the .NET 10 SDK that both
+# linux-pack.sh and that script pin (dotnet publish of the shader translator).
+#
+#   podman build -t banana-build:24.04 workstreams/banananative/container
+#
+# Built on the device by `banana-bare.sh build` when it is missing; the device's /usr is
+# never touched (see the target-container-build skill).
+FROM ubuntu:24.04
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      binutils build-essential ca-certificates clang cmake curl git glslc librsvg2-bin \
+      libasound2-dev libdbus-1-dev libdecor-0-dev libdrm-dev libpipewire-0.3-dev \
+      libpulse-dev libudev-dev libvulkan-dev libwayland-dev libx11-dev libxcb1-dev \
+      libxcursor-dev libxext-dev libxfixes-dev libxi-dev libxkbcommon-dev libxrandr-dev \
+      libxss-dev lld llvm make ninja-build pkg-config python3 python3-fonttools \
+      spirv-tools tar wayland-protocols xz-utils zlib1g-dev zstd \
+ && rm -rf /var/lib/apt/lists/*
+# .NET 10 SDK 10.0.404: linux-pack.sh lib and the appimage build.sh's translator publish
+# pin it (sha512 from upstream linux/tools/linux-pack.sh, arm64).
+RUN curl -fsSL -o /tmp/dotnet-sdk.tar.gz \
+      https://builds.dotnet.microsoft.com/dotnet/Sdk/10.0.404/dotnet-sdk-10.0.404-linux-arm64.tar.gz \
+ && echo "3533a3869da219cac45c567aadac3d8e96cdf1c6a04fe1c1d5fdeefea5d45af8424488f0144730d11b4a751f7ad546fb11e4c2b2725cd8401efee726711f8f11  /tmp/dotnet-sdk.tar.gz" | sha512sum -c - \
+ && mkdir -p /opt/dotnet && tar -xzf /tmp/dotnet-sdk.tar.gz -C /opt/dotnet && rm /tmp/dotnet-sdk.tar.gz
+ENV DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 DOTNET_ROOT=/opt/dotnet
+ENV PATH=/opt/dotnet:$PATH
