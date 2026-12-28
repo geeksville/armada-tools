@@ -188,9 +188,17 @@ the temporary `VK_LAYER_VELA_npusr` (spatial) settings the plan supersedes.
   3.4.22, `libdrm`, `libwayland-client` and `spirv-tools-libs` (for the packer's
   `libSPIRV-Tools-shared.so`); no `spirv-val` binary, no PyQt6 (AppRun falls back to its
   zenity picker).
-- The AppImage build (`linux/appimage/build-appimage.sh`) needs Docker, `rsvg-convert` and
-  .NET 10 on an **x86_64** machine (`appimagetool` is x86_64-only); the devcontainer has no
-  Docker runtime by default (`docs/devcontainer.md`).
+- The AppImage build (`linux/appimage/build-appimage.sh`) runs on x86_64 or arm64 with Docker or Podman
+  (`linux/common.sh` falls back to podman on Armada OS), picks appimagetool for the build machine's architecture,
+  and runs `rsvg-convert` / the pinned fontTools inside its build image. The devcontainer has no container runtime
+  by default (`docs/devcontainer.md`), so build on odin3: clone fork `main` (`geeksville/asterwake`), run
+  `linux/appimage/build-appimage.sh [title IDs...]`, then copy the result to
+  `/var/home/armada/app-images/asterwake.AppImage`. The AppImage `AppRun` carries the non-OoT-specific Armada
+  defaults (`DM_VK_NDSR=6`, `DM_VK_OCCLUSION=0` + `DM_VK_OCCLUSION_FORCE=1`, `DM_VK_PREPARE_MAX_S=90`,
+  `DISABLE_VELA_NPUSR=1`) and does not auto-load OoT. Built 2026-12-27 from fork `main@c19231d9` with hosts
+  `0400C3F00006E000` (Mario Kart World) and `0400486024DEC000` (Ocarina of Time); both `--selftest` pass and the
+  installed image is `/var/home/armada/app-images/asterwake.AppImage` (39 MB, sha256
+  `fdf2d09c3e7d789d60f85743eb8dba9dc48776936406569778ebba16ae667fe8`).
 - `ASTERWAKE_IMAGE=banana-build:24.04 asterwake-bare.sh build` reuses the BananaNative
   workstream's image instead of building a second one (its packages are a superset of what
   Asterwake needs).

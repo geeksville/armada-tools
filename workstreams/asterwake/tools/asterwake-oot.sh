@@ -63,4 +63,11 @@ case "${OOT_SCENE:-540}" in
 esac
 
 export DM_VK_NDSR=${DM_VK_NDSR:-6}
+# Persistent zero-overhead live-control channel so we can bisect/inspect any live run over SSH.
+if [ -z "${DM_CTL:-}" ]; then
+  ctl_dir="${XDG_DATA_HOME:-$HOME/.local/share}/asterwake/0400486024DEC000"
+  mkdir -p "$ctl_dir"
+  : > "$ctl_dir/ctl.txt"
+  export DM_CTL="$ctl_dir/ctl.txt"
+fi
 exec bash "$W/bin/asterwake-dev.sh" "$PACK" "$NUP"
