@@ -320,6 +320,8 @@ StageArgs-vectorization patch (below).
    9-pipeline FSR 3.1 batch ("FSR 4 takes their place" in its log) — the layer
    matches by pipeline-creation shape, so 0.6.72 should be fine, but check.
    Expected: 32.3 → ~33–34 fps in this scene.
+   **Done 2026-12-31 — §5.6: 32.85 fps true (+1.5–2 %, inside noise), no regression;
+   vela-mtlfx layer verified against 0.6.72.**
 2. **Shadow-atlas retention traffic (Machlator, new investigation, ceiling
    ~1–2 ms/frame).** 3 of the 4 daily shadow passes load+store the *whole*
    25 MB atlas though they presumably write disjoint cascade sub-regions.
@@ -350,6 +352,49 @@ StageArgs-vectorization patch (below).
 `tools/capture/perf_capture.py` had its SSH `ControlPath` moved from
 `~/.ssh/` to `/tmp/` (fixed this session — `~/.ssh` is read-only in the
 devcontainer, same convention as `tools/device/target/target.sh`).
+
+### 5.6 A/B: dev runtime (upstream 0.6.72 + workstream patches) vs packaged 0.6.53-1 — 2026-12-31
+
+Fruit #1, done. The device ran `machlator-dev 0.6.72-dev+g250e0c3`: upstream 0.6.72
+(which already contains all six `patches/common/fixes/*` — verified by marker grep +
+`git log -S`) plus the three re-exported `optimize/` patches. The running log shows
+`Shader disk cache v74`, proving the StageArgs patch (cache bump 73→74) is in. Built with
+the in-devcontainer cross toolchain (`build-machlator.sh --direct`), installed via
+`tools/build/build-machlator.sh --install`; Stray's `game-tweaks` selects `machlator-dev`.
+
+Session `20261231-054601-stray`, same recipe as §5 (boot, 22× `a` @ 2 s, 30 s + 15 s
+snapshots in the busy city scene, `--gpu-profile --turnip-trace`).
+
+| metric | packaged 0.6.53-1 (§5) | dev 0.6.72-dev (§5.6) |
+| --- | --- | --- |
+| true present rate (runtime `Frame pacing`) | 32.2–32.4 fps | **32.85 fps** (30 s and 15 s snapshots agree) |
+| `stats.pipe` fps (over-reports; mangoapp flips) | ~47–48 | 47.5 / 48.7 |
+| game GPU work | 100 % busy (31 ms/frame) | 99.8 % (998 ms/s) |
+| game CPU | ~1.8 cores | 1.75 cores |
+
+Vela check (fruit #1 required it): `layer-1332010.log` under 0.6.72 —
+`Machlator's FSR 3.1 passes found (MetalFX temporal scaler, 9 pipelines): FSR 4 takes
+their place`, FSR 4 4.1.1 VK INT8 on the NPU, 960×540→1920×1080. The layer matches by
+pipeline-creation shape and 0.6.72 is fine.
+
+**Verdict: no regression; +1.5–2 % on the true rate, inside run-to-run noise.** The
+expected "~33–34 fps" from the 2026-12-20 StageArgs measurement (+2–5 %) did not
+materialise as a clean jump — the result sits at the bottom of that band. The GPU stays
+saturated, so the next gain must come from the GPU side (fruit #2).
+
+Caveats, recorded for honesty: the measured instance was a warm-up game that survived
+`stop --cleanup-remote` (Stray refuses to quit sometimes); the A/B `start` attached to it
+instead of launching fresh, so the instance had ~10 min uptime and 44 total `a` presses
+(22 warm-up + 22 A/B) — its scene state may differ slightly from §5's fresh-boot scene.
+The `Frame pacing` line is not gated by `MACHLATOR_PERF_DIAG` (logged on every present)
+and the GPU numbers come from DRM syncobj tracking outside the game, so both remain valid
+for this instance.
+
+Launcher fix (found by this A/B): `perf_capture.py start` now SIGTERM/SIGKILLs an
+already-running instance of the app and waits for it (plus a few seconds for Steam to
+clear its state) before `steam -applaunch`; the remote `launch --keep-running` opts out.
+Before, a stale instance made Steam pop "game already running" and the session silently
+measured that instance — with whatever env the *previous* launch had, not this session's.
 
 
 
