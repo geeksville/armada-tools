@@ -465,7 +465,20 @@ name does not exist in this Turnip build, or nothing flushed before the game die
 refuses to quit; the new pre-kill SIGKILLs it, dropping the buffer). The driver-side
 reason for the narrowing loss is therefore a hypothesis, not a measurement.
 
+### 5.8 Variant B diagnostic: the existing join switch cannot cross command buffers — 2026-12-31
 
+Session `20261231-151604-stray` ran the current diagnostic binary with
+`MACHLATOR_JOIN_PASSES=1` and `MACHLATOR_RP_REGION=1`. The switch did **not** join any
+passes: `Joined passes: 0 of 131072`, with 2,882 same-attachment candidates all counted
+as `the pass before had ended`; the back-to-back mergeable counter remained 0.0. The
+shadow strips were still separate full-atlas load+store passes. The run was hot and is
+not a performance A/B, only a mechanism diagnostic.
 
-
-
+The code explains the first obstacle: `pass_join::plain` rejects parallel roots
+(`overlap_blind = parallel`), and `end_or_leave_open_locked` only leaves a pass open in
+that same `MlrMTLCommandBuffer`/`VkCommandBuffer`. Vulkan render-pass state cannot be
+carried into another primary command buffer. Variant B therefore needs to make the
+related encoders record into one primary command buffer (or an equivalent safe deferred
+recording scheme); merely allowing parallel roots or enabling the existing switch is
+not sufficient. The next step is to inspect the shadow passes' command-buffer/commit
+ordering and implement that narrowly, env-gated and default-off.
