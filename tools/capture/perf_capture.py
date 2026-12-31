@@ -41,7 +41,10 @@ ACTIVE_FILE = ARTIFACTS / ".active_session.json"
 REMOTE_SCRIPT_LOCAL = Path(__file__).with_name("perf_capture_remote.py")
 DEFAULT_HOST = os.environ.get("PERF_HOST", "armada@odin3")
 SSH_OPTS = ["-o", "ConnectTimeout=10", "-o", "ControlMaster=auto",
-            "-o", "ControlPath=~/.ssh/control-%r@%h:%p", "-o", "ControlPersist=120", "-T"]
+            # ControlMaster socket under /tmp: ~/.ssh is read-only in the
+            # devcontainer (same convention as tools/device/target/target.sh).
+            "-o", "ControlPath=/tmp/perf-capture-ssh-%r@%h:%p",
+            "-o", "ControlPersist=120", "-T"]
 
 
 def q(s):

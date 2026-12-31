@@ -247,6 +247,110 @@ What it **lacks** is per-pass GPU time and per-shader `ir3` stats (because `MACH
 
 will give exact milliseconds per pass so we attack the biggest real bottleneck first.
 
+---
+
+## 5. Re-capture 2026-12-31 — busy city scene, current runtimes (session `20261231-041806-stray`)
+
+Scripted run (launch + `input --button a --interval 2.0` to reach a busy scene in
+~45 s), `--gpu-profile --turnip-trace`, two reproducible snapshots (30 s + 15 s,
+`game.gpu_ms_s` 997.3 / 997.8, identical pass mix). Artifacts:
+`artifacts/perf-capture/20261231-041806-stray/` (git-ignored).
+
+### 5.1 Headline numbers
+
+- **Real frame rate 32.2–32.4 fps** (Machlator `Frame pacing`; `stats.pipe` reads
+  47.7–47.9, inflated +15.4 by mangoapp — the known caveat). GPU busy **100%**
+  (31.0–31.1 ms/frame), **GPU gaps 0.0 ms/frame** — zero CPU starvation.
+- Game CPU 1.82/8 cores; GPU pinned 1100 MHz (100% max-OPP residency), GPU temp
+  84–86 °C — no throttling. dmesg/journal clean (only ath12k wifi flush lines).
+- Stack: **machlator 0.6.53-1** (Armada package, `compatibilitytools.d`), driver
+  `user:armada-turnip` (Mesa 27.0.0-devel), gamescope direct scanout (0.00 ms/s),
+  3 UBWC planes (game + mangoapp strip + the still-active blank 1920×1080
+  placeholder; `bw_ctl` 6.56 GB/s = pre-PR #1150 config).
+
+### 5.2 Upscaler state (Vela FSR 4 on NPU — confirmed working)
+
+- Process env carries `VELA_MTLFX=1 VELA_NPU=1 VELA_FAST=1` +
+  `FSR4_VK_ASSET_ROOT=.../fsr4-assets` from the Armada upscale settings
+  (`~/homebrew/settings/upscale/mtlfx/`). The `MLR_VELA_FSR4x=1` / `VELA_NPUx=1`
+  entries in `/etc/armada/game-tweaks.json` are **dead config** — the runtime
+  binary reads `MLR_VELA_FSR4` (verified with `grep -a` on the device binary);
+  the real offload comes from the Vela layers, not Machlator's internal provider.
+- `vela-mtlfx` layer build 8: "Machlator's FSR 3.1 passes found (MetalFX temporal
+  scaler, 9 pipelines): FSR 4 takes their place"; "FSR 4 (4.1.1 VK INT8) made for
+  1920x1080 outputs, Vela NPU requested"; "colour direct, depth direct, motion
+  direct, output direct" (zero-copy).
+- Provider log: "Vela NPU: 600 frames, HTP 5.3 ms, fallbacks 0" per ~17 s window
+  (≈1 job/frame at 32 fps, HTP 5.3 ms, 0 timeouts/errors). The NPU offload works.
+- The GPU profiler's "MetalFX temporal upscale FSR 3 (9 samples) 960x540->1920x1080"
+  unit (**2.2 ms/frame, 7%**) is Machlator's breadcrumb name for the upscaler
+  region — it now contains FSR 4's *GPU-side* passes (the network is on the NPU).
+- The GPU profiler's "MetalFX temporal upscale FSR 3 (9 samples) 960x540->1920x1080"
+  unit (**2.2 ms/frame, 7%**) is Machlator's breadcrumb name for the upscaler
+  region — it now contains FSR 4's *GPU-side* passes (the network is on the NPU).
+
+### 5.3 GPU budget per frame (~31 ms) — unchanged pass mix vs 2026-12-20
+
+| Block | ms/frame | % | Notes (u_trace + GPU profile) |
+| --- | ---: | ---: | --- |
+| Shadow-like depth atlas `6144×2048` D16 | ~7.5 | 24% | **4 passes/frame**: 1× `clearCPP=2,loadCPP=0,storeCPP=2` + **3× `loadCPP=2,storeCPP=2` over the FULL 25 MB atlas** (160 passes / 40 frames in the trace). sysmem, LRZ=true, ~10M+ verts/frame. ≈176 MB/frame of retention traffic (~5.6 GB/s at 32 fps) if the 4 passes write disjoint sub-regions (likely CSM cascades — different draw counts/shader pairs per pass). |
+| G-buffer `960×540` ×8 att, sysmem | ~7.2 | 23% | 588 draws/pass; **LRZ=false at draw 1** (`FS writes depth or has side-effects (TODO: fix for gpu-direction-tracking case)`). |
+| Depth prepass `960×540` GMEM | ~4.6 | 15% | **LRZ=false** same reason. |
+| Upscaler GPU-side (FSR 4) | ~2.2 | 7% | See 5.2; network (5.3 ms/frame) already on the NPU. |
+| Compute | ~2.3 | 7% | 54–63 dispatches/frame, idle lanes 0.3%. |
+| Deferred lighting / post / small | ~5 | 16% | incl. the `48×48` micro RT: 1.4 ms for 8 single-draw passes (180 µs/draw — per-pass fixed overhead; Dec Track 1 showed barriers are not the cause). |
+| Other | ~2 | 6% | |
+
+LRZ warnings per 10 s (≈2–3/frame each): `stencil write based on depth test`
+(×966) and `FS writes depth...` (×644) — same as December. `ir3` preambles on the
+hot VS are still large (`ic=1376–1659, pic=554–582`), consistent with the missing
+StageArgs-vectorization patch (below).
+
+### 5.4 Low-hanging fruit, ranked (2026-12-31)
+
+1. **Update the device runtime — proven, zero new code.** The installed
+   `machlator 0.6.53-1` reports `Shader disk cache v73` and its binary has **no
+   `emit_stage_args_word`** (grep -a count 0) ⇒ the workstream
+   `patches/common/optimize/0001–0003` (StageArgs vectorization, measured
+   **+2–5% on Stray** on 2026-12-20; cache bump 73→74) are NOT in it, and
+   upstream is now `0.6.72` (19 releases newer, incl. merged PRs 279–292).
+   Action: `workstreams/machlator/tools/build-machlator.sh --install` from
+   `upstream-main` (250e0c3) + the workstream patches, then a same-scene A/B.
+   After the swap, verify the vela-mtlfx layer still recognises Machlator's
+   9-pipeline FSR 3.1 batch ("FSR 4 takes their place" in its log) — the layer
+   matches by pipeline-creation shape, so 0.6.72 should be fine, but check.
+   Expected: 32.3 → ~33–34 fps in this scene.
+2. **Shadow-atlas retention traffic (Machlator, new investigation, ceiling
+   ~1–2 ms/frame).** 3 of the 4 daily shadow passes load+store the *whole*
+   25 MB atlas though they presumably write disjoint cascade sub-regions.
+   First confirm disjointness (log per-pass viewport/scissor extents), then
+   either narrow each render pass to an offset framebuffer over its sub-region
+   or merge the 4 encoders into one render pass (they currently land in 4
+   different command buffers, which is why the "back-to-back mergeable" counter
+   reads 0.0). Saves ~130 MB/frame (~4 GB/s) of DRAM traffic; general for every
+   CSM game. December already ruled out forced GMEM (−24%) for this block, and
+   its LRZ is healthy (true) — this is the remaining unexplored angle.
+3. **Vela: move more of FSR 4 off the GPU (ceiling up to ~2 ms/frame).** The
+   GPU still pays 2.2 ms/frame for the upscaler's GPU-side passes while the NPU
+   runs 5.3 ms/frame of a ~31 ms frame (headroom, 0 fallbacks). Worth checking
+   whether EASU/RCAS-class work can join the network on the HTP (VELA project).
+4. **Armada config footnote (zero code).** The blank 1920×1080 overlay
+   placeholder plane is still scanned out (`bw_ctl` 6.56 GB/s = pre-PR #1150);
+   `GAMESCOPE_NO_BLANK_OVERLAY_LAYER=1` + the smaller mangoapp preset reclaims
+   ~2.19 GB/s of DPU/DRAM bandwidth. Small at 32 fps GPU-bound, but free.
+5. **Closed / low ceiling (do not re-litigate without new evidence):** LRZ fix
+   for the G-buffer/prepass (December `TU_DEBUG=nolrz` ceiling ≈ 0.6 fps — UE4
+   runs depth `EQUAL` after a full Z-prepass); barrier reduction (0.0–0.1 ms);
+   forced GMEM/sysmem (autotune already optimal); driver swap (±1.1%); UBWC
+   (already on for all major RTs). The `48×48` micro passes (1.4 ms) need their
+   owner identified before anything can be done.
+
+### 5.5 Tooling note
+
+`tools/capture/perf_capture.py` had its SSH `ControlPath` moved from
+`~/.ssh/` to `/tmp/` (fixed this session — `~/.ssh` is read-only in the
+devcontainer, same convention as `tools/device/target/target.sh`).
+
 
 
 
