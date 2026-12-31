@@ -5,6 +5,7 @@
 #   ./build-machlator.sh --install       # ... and install it on the device as machlator-dev
 #   ./build-machlator.sh --base 61a1879  # Armada's package base (v0.4.25) instead of main
 #   ./build-machlator.sh --no-patch      # the bare commit, for a control run
+#   ./build-machlator.sh --direct        # build here instead of in the cross image (no container runtime)
 #
 # The clone is never touched: the source tree is a copy in artifacts/machlator/src, made
 # from `git -C projects/machlator archive`, and the patches are `git am`-ed onto it. The build runs
@@ -32,11 +33,17 @@ git_email=${GIT_EMAIL:-kevinh@geeksville.com}
 base=""
 install=0
 apply_patches=1
+# --direct / MLR_BUILD_DIRECT=1: run build_linux.py here instead of in the cross image, for machines
+# with no container runtime whose environment replicates linux/docker (clang-18 in /usr/local/bin,
+# __ndk1 libc++ in /opt/ndkcxx, FFmpeg 8 headers in /opt/ffmpeg8 — see docs/plans/
+# odin3-gpu-bottleneck-plan.md §5.6 for the exact recipe).
+direct=${MLR_BUILD_DIRECT:-0}
 
 while [ $# -gt 0 ]; do
   case $1 in
     --base) base=${2:?--base needs a commit}; shift 2 ;;
     --install) install=1; shift ;;
+    --direct) direct=1; shift ;;
     --no-patch) apply_patches=0; shift ;;
     -j) jobs=${2:?}; shift 2 ;;
     -h|--help) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
@@ -118,7 +125,13 @@ PY
   [ ${#patches[@]} -gt 0 ] && echo "  ${#patches[@]} patch(es) applied"
 fi
 
-# --- the cross image (upstream's linux/docker; built once) ----------------------------------------------
+# --- build ---------------------------------------------------------------------------------------------
+if [ "$direct" = 1 ]; then
+  echo "build-machlator.sh: compiling here (MLR_BUILD_DIRECT, ninja -j$jobs)"
+  (cd "$src" && python3 linux/build_linux.py -j "$jobs") || {
+    echo "build-machlator.sh: build failed" >&2; exit 1; }
+else
+# The cross image (upstream's linux/docker; built once).
 if ! $docker image inspect "$image" >/dev/null 2>&1; then
   echo "build-machlator.sh: building the cross image $image (LLVM libc++ for aarch64; several minutes)"
   # With buildx's docker-container driver the result stays in the build cache unless --load is given.
@@ -131,10 +144,10 @@ if ! $docker image inspect "$image" >/dev/null 2>&1; then
     exit 1; }
 fi
 
-# --- build ---------------------------------------------------------------------------------------------
 echo "build-machlator.sh: compiling (ninja -j$jobs)"
 $docker run --rm -v "$src:/src:Z" -w /src "$image" python3 linux/build_linux.py -j "$jobs" || {
   echo "build-machlator.sh: build failed" >&2; exit 1; }
+fi
 
 name=machlator-$base7
 [ "$apply_patches" = 1 ] && name=$name-patched
