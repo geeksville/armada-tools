@@ -1,0 +1,126 @@
+diff --git a/runtime/graphics/metal/metal_runtime_core_state.inl b/runtime/graphics/metal/metal_runtime_core_state.inl
+index 311e6c3..240d171 100644
+--- a/runtime/graphics/metal/metal_runtime_core_state.inl
++++ b/runtime/graphics/metal/metal_runtime_core_state.inl
+@@ -725,6 +725,71 @@ inline void end_pass(MlrMTLRenderCommandEncoder* enc) {
+ }
+ 
+ }  // namespace rp_narrow
++// Temporary variant-B trace: correlate the shadow atlas with command-buffer lifetime.
++// MACHLATOR_RP_JOIN_DIAG=1; off by default and absent from the final optimization patch.
++namespace rp_join_diag {
++struct Event {
++    uint64_t seq = 0, frame = 0;
++    const void* cb = nullptr;
++    const void* aux = nullptr;
++    char what[24]{};
++};
++std::mutex g_mtx;
++Event g_events[256];
++uint64_t g_next = 0;
++
++bool on() {
++    static const bool s_on = env_flag("MACHLATOR_RP_JOIN_DIAG");
++    return s_on;
++}
++bool atlas(const MlrMTLRenderCommandEncoder* enc) {
++    return enc && enc->pass_w == 6144 && enc->pass_h == 2048 && enc->active_sig.color_count() == 0;
++}
++void note(const char* what, const void* cb, const void* aux) {
++    if (!on()) return;
++    Event e;
++    e.frame = g_present_count.load(std::memory_order_relaxed);
++    e.cb = cb;
++    e.aux = aux;
++    std::snprintf(e.what, sizeof(e.what), "%s", what);
++    std::lock_guard lock(g_mtx);
++    e.seq = g_next++;
++    g_events[e.seq & 255] = e;
++}
++void dump(const char* what, const MlrMTLRenderCommandEncoder* enc, const MlrMTLCommandBuffer* cb,
++          uint64_t hash, const VkRect2D& area, bool parallel, const VkAttachmentDescription* ad = nullptr,
++          bool kept = false, bool loaded = false, bool inbuf = false) {
++    if (!on() || !atlas(enc)) return;
++    note(what, cb, enc);
++    static std::atomic<uint64_t> s_dumped{0};
++    const uint64_t n = s_dumped.fetch_add(1, std::memory_order_relaxed) + 1;
++    if (n > 24 && (n & 255) != 0) return;
++    MLR_LOGI(kTag, "RPJ %s cb=%p enc=%p parallel=%d hash=%llx area=%ux%u@(%d,%d) committed=%d left=%d since=%u last=%llx kept=%d wrote=%d blind=%d rawkept=%d loaded=%d inbuf=%d adfmt=%d load=%d store=%d sload=%d sstore=%d init=%d fin=%d",
++             what, static_cast<const void*>(cb), static_cast<const void*>(enc), parallel ? 1 : 0,
++             static_cast<unsigned long long>(hash), area.extent.width, area.extent.height, area.offset.x, area.offset.y,
++             cb->committed.load(std::memory_order_relaxed) ? 1 : 0, cb->cmd.left_open ? 1 : 0, cb->enc_since_rp,
++             static_cast<unsigned long long>(cb->last_rp_att_hash), enc->join_kept ? 1 : 0, enc->join_wrote ? 1 : 0,
++             enc->overlap_blind ? 1 : 0, kept ? 1 : 0, loaded ? 1 : 0, inbuf ? 1 : 0,
++             static_cast<int>(ad ? ad->format : -1), static_cast<int>(ad ? ad->loadOp : -1),
++             static_cast<int>(ad ? ad->storeOp : -1), static_cast<int>(ad ? ad->stencilLoadOp : -1),
++             static_cast<int>(ad ? ad->stencilStoreOp : -1), static_cast<int>(ad ? ad->initialLayout : -1),
++             static_cast<int>(ad ? ad->finalLayout : -1));
++    Event events[256];
++    size_t count = 0;
++    {
++        std::lock_guard lock(g_mtx);
++        const uint64_t first = g_next > 256 ? g_next - 256 : 0;
++        for (uint64_t i = first; i < g_next; ++i) events[count++] = g_events[i & 255];
++    }
++    for (size_t i = 0; i < count; ++i) {
++        const Event& e = events[i];
++        MLR_LOGI(kTag, "RPJ event #%llu frame=%llu %s cb=%p aux=%p", static_cast<unsigned long long>(e.seq),
++                 static_cast<unsigned long long>(e.frame), e.what, e.cb, e.aux);
++    }
++}
++}  // namespace rp_join_diag
++
++
+ // Depth state of the swapchain draws since the last 10 s report: (compare function & 7) * 2 + write. A game whose
+ // picture never appears while its draws do is usually a compare function its geometry cannot pass (and the log's first
+ // five draws only ever showed the fullscreen ones, which run with the test off).
+diff --git a/runtime/graphics/metal/metal_runtime_rec_cmd_buffer.inl b/runtime/graphics/metal/metal_runtime_rec_cmd_buffer.inl
+index f23b505..b92f021 100644
+--- a/runtime/graphics/metal/metal_runtime_rec_cmd_buffer.inl
++++ b/runtime/graphics/metal/metal_runtime_rec_cmd_buffer.inl
+@@ -29,6 +29,7 @@ void* queue_command_buffer(MlrMTLCommandQueue* queue, objc::SEL) {
+     objc::set_object_dtor(cb, &cmd_buffer_dtor);
+     g_cb_alive.fetch_add(1, std::memory_order_relaxed);
+     cb->open.tracked = true;  // counts as open from the first thing recorded into it (open_cmdbufs.hpp)
++    rp_join_diag::note("create", cb, queue);
+     objc::autorelease_object(cb);
+     if (g_cb_trace_used.load(std::memory_order_relaxed) || g_breadcrumb_buf.buffer != VK_NULL_HANDLE) {
+         // The allocation may reuse a never-committed command buffer's address: drop its stale traces. Since 2026-11-30
+diff --git a/runtime/graphics/metal/metal_runtime_rec_draw_dispatch.inl b/runtime/graphics/metal/metal_runtime_rec_draw_dispatch.inl
+index 143e2a8..a21ed57 100644
+--- a/runtime/graphics/metal/metal_runtime_rec_draw_dispatch.inl
++++ b/runtime/graphics/metal/metal_runtime_rec_draw_dispatch.inl
+@@ -1204,6 +1204,7 @@ void vis_stats_line(double secs) {
+ void enc_end_encoding(MlrMTLRenderCommandEncoder* enc, objc::SEL) {
+     const bg3fx::PassEnd bg3_end{enc};
+     if (enc && enc->cmd_buf && enc->in_render_pass) {
++        rp_join_diag::dump("end", enc, enc->cmd_buf, enc->att_hash, enc->pass_area, enc->overlap_blind);
+         record_postponed(enc);
+         icb::drop_put_off(enc);  // no batch needed them
+         flush_vertex_source(enc);
+diff --git a/runtime/graphics/metal/metal_runtime_rec_render_encoder.inl b/runtime/graphics/metal/metal_runtime_rec_render_encoder.inl
+index 62364e5..7fcd535 100644
+--- a/runtime/graphics/metal/metal_runtime_rec_render_encoder.inl
++++ b/runtime/graphics/metal/metal_runtime_rec_render_encoder.inl
+@@ -1794,6 +1794,9 @@ MlrMTLRenderCommandEncoder* cb_render_encoder_impl(MlrMTLCommandBuffer* cb, MlrM
+         enc->pass_w = ext.width;
+         enc->pass_h = ext.height;
+         enc->pass_area = drawn;  // MACHLATOR_RP_REGION diagnostic (rp_region)
++        const bool diag_inbuf = std::any_of(att_tex.begin(), att_tex.end(), pass_overlap::in_a_buffer);
++        rp_join_diag::dump("begin", enc, cb, h, drawn, parallel, ads.empty() ? nullptr : &ads[0], kept, all_loaded,
++                           diag_inbuf);
+         enc->region_union = VkRect2D{};
+         enc->region_draws = 0;
+         enc->region_distinct = 0;
+diff --git a/runtime/graphics/metal/metal_runtime_submit_commit.inl b/runtime/graphics/metal/metal_runtime_submit_commit.inl
+index e8b1de1..841e108 100644
+--- a/runtime/graphics/metal/metal_runtime_submit_commit.inl
++++ b/runtime/graphics/metal/metal_runtime_submit_commit.inl
+@@ -235,6 +235,7 @@ void cb_commit_locked(MlrMTLCommandBuffer* cb, PendingPresent& pp, fg_present::F
+ 
+ void cb_commit(MlrMTLCommandBuffer* cb, objc::SEL) {
+     if (!cb || !g_vk || cb->committed.exchange(true, std::memory_order_acq_rel)) return;
++    rp_join_diag::note("commit", cb, nullptr);
+     cb->commit_call_ns = mono_now_ns();
+     if (cb->cmd.raw != VK_NULL_HANDLE || cb->chunk_n > 0 || cb->readback != nullptr ||
+         cb->has_render.load(std::memory_order_relaxed) || cb->has_compute.load(std::memory_order_relaxed) ||

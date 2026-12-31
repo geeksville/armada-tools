@@ -482,3 +482,72 @@ related encoders record into one primary command buffer (or an equivalent safe d
 recording scheme); merely allowing parallel roots or enabling the existing switch is
 not sufficient. The next step is to inspect the shadow passes' command-buffer/commit
 ordering and implement that narrowly, env-gated and default-off.
+
+### 5.9 Variant B closed: the four atlas passes are four parallel roots on four command buffers — 2026-12-31
+
+Sessions `20261231-154408-stray` (with `MACHLATOR_PERF_DIAG=1`, `MACHLATOR_RP_REGION=1`
+and `MACHLATOR_RP_JOIN_DIAG=1`) and the shorter follow-up `20261231-162845-stray`
+(`MACHLATOR_RP_JOIN_DIAG=1`, `MACHLATOR_RP_REGION=1`, `machlator-dev 0.6.72-dev+g250e0c3`,
+30.03 fps / 100 % GPU busy / 3204.9 draws per frame) ran the temporary RPJ trace. The
+trace source is saved as `workstreams/machlator/rp-join-diag.diff` (applies on top of
+`rp-region-diag.diff`; off unless `MACHLATOR_RP_JOIN_DIAG=1`). Neither run is a
+performance A/B.
+
+**What the trace shows.** Reconstructing the event ring from `20261231-162845-stray`
+over 76 complete frame windows (64 with all four passes present) gives:
+
+| per frame | count |
+| --- | ---: |
+| distinct `MTLCommandBuffer`s carrying a 6144×2048 shadow pass | 4 |
+| shadow-atlas render passes (roots) | 4 |
+| sub-encoder end events for those roots | 12 |
+| roots per command buffer | 0 or 1 (never 2) |
+
+Every shadow-atlas pass is an `MTLParallelRenderCommandEncoder` root
+(`parallel=1, overlap_blind=1`) with three child encoders carrying the draws. The
+sampled root ends show `committed=0` (its command buffer commits afterwards), `since=1`
+and `last=0`: the shadow pass is the first render pass of its command buffer. Root
+encoders have `join_kept=1` (all attachments are stored, and the target is not
+buffer-backed), so the load/store preconditions of `pass_join` would hold; what rejects
+them is being a parallel root (`plain()` rejects `overlap_blind` by design, because its
+draws are in secondary command buffers) and, decisively, each root is in a different
+command buffer. The `parallel=0, kept=0` end lines are the sub-encoders' uninitialized
+fields, not a store-action failure.
+
+**Why variant B is not implemented.** It is not a narrow runtime optimization under
+the current Metal→Vulkan mapping:
+
+1. **Vulkan render-pass state is command-buffer-local.** A `VkRenderPass` begun in one
+   primary `VkCommandBuffer` must end in it; secondary command buffers inherit one
+   render pass and framebuffer and are run by `vkCmdExecuteCommands` in that primary.
+   Machlator's parallel root begins one render pass in its own primary and records its
+   sub-encoders as secondaries. Merging the three strip passes and the clear would
+   mean moving their draws into one primary — re-recording across four independent
+   command buffers, not a local join.
+2. **Metal command buffers are independent commit/completion units.** Each of the four
+   command buffers can be enqueued, committed, waited on, handled or used for event
+   waits/signals independently (and may be recorded on different threads); each maps
+   1:1 to one `VkCommandBuffer`. Deferring a shadow pass until the other three have
+   been recorded/committed would delay that command buffer's status, completion handler,
+   `waitUntilCompleted` and event ordering (`enqueue_order`, `mtl_events`, `queue_ahead`
+   deliberately preserve submission and completion order). The game gives no guarantee
+   that all four are recorded before it waits on the first; assuming so can deadlock
+   or change visible behavior.
+3. **Enabling `pass_join` for parallel roots would still join nothing for Stray.** No
+   command buffer contains two shadow-atlas passes, and a parallel group's secondary
+   command buffers cannot be carried across an open render pass or another primary.
+   `plain()`/`overlap_blind` exists to keep the unsupported parallel/query/secondary
+   cases out of the leave-open scheme.
+4. **The only way to get one full-atlas load+store is to change the game's command
+   stream** so all strip draws record into one render pass (or rewrite the runtime's
+   command-buffer scheduling wholesale). That is broad, not env-gated and local, and
+   risks correctness for every Metal title on the runtime.
+
+**Verdict: variant B is closed for Stray; no implementation and no performance
+result.** Both variants are now bounded: A (narrow `renderArea`) is falsified on Adreno
+830/Turnip (§5.7), and B (merge the 3+1 passes) cannot be done without a
+cross-command-buffer render-pass redesign. The shadow atlas's ~7.5 ms/frame and
+~100 MB/frame of retention traffic remain a driver/game-level cost. The RP_REGION /
+RP_NARROW diagnostics stay env-gated, default off; the device was restored to the
+clean (non-trace) diagnostic binary after the trace. Raw artifacts are git-ignored:
+`artifacts/perf-capture/20261231-154408-stray/` and `20261231-162845-stray/`.

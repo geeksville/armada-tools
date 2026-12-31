@@ -28,8 +28,11 @@
   runtime 0.6.72+patches A/B'd — no regression (plan §5.6); shadow-atlas strips
   confirmed disjoint, renderArea narrowing works but loses ~1.6 fps on Adreno 830
   (kept env-gated off; §5.7, `workstreams/machlator/rp-region-diag.diff`); variant B
-  join diagnostic found 0 joins with the existing same-command-buffer switch (§5.8);
-  device runs hot after long capture sessions — thermal-control any cross-run Δ.
+  join diagnostic found 0 joins with the existing same-command-buffer switch (§5.8),
+  and the RPJ trace closed it: the 4 atlas passes are 4 parallel roots in 4 separate
+  command buffers, so a safe local join is impossible (§5.9, temporary
+  `workstreams/machlator/rp-join-diag.diff`); device restored to clean diagnostic
+  binary. Device runs hot after long capture sessions — thermal-control any cross-run Δ.
 - **BananaNative** (`projects/banananative`, `banananative-appimage`,
   `workstreams/banananative/`): Switch game host built *bare* on the device (AppDir of
   upstream's AppImage build, run without the AppImage runtime); sync/build/selftest/prepare/run
