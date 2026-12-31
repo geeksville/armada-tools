@@ -7,7 +7,12 @@ the host copies this file to the target at session start.
 
 Modes:
   resolve  --app QUERY            find a Steam app in the installed libraries
-  launch   --appid ID             start a Steam app through the running Steam
+  launch   --appid ID [--keep-running]
+                             start a Steam app through the running Steam; by default an
+                             already-running instance of the app is SIGTERM'd (then
+                             SIGKILL'd) and waited for, so -applaunch starts a fresh one
+                             with this session's env instead of popping "game already
+                             running". --keep-running leaves it be.
   context  --session-dir DIR      write DIR/context.json
   logs     --session-dir DIR [--out DIR/logs]
   logger   --session-dir DIR      continuous 1 Hz sampler until DIR/stop
@@ -2078,6 +2083,44 @@ def cmd_resolve(args):
     print(json.dumps(out))
 
 
+def _kill_running_game(appid, term_wait=15.0, kill_wait=5.0, steam_settle=3.0):
+    """SIGTERM the running instance of this appid and wait for it to leave, so that the
+    `steam -applaunch` below starts a fresh one instead of popping "game already running"
+    (2026-12-31: a warm-up instance survived `stop --cleanup-remote` — the game refused to
+    quit, as it sometimes does — and the next `start` attached to a game whose session env
+    had already been written). Returns the killed pids; empty when nothing was running.
+    Steam needs a few seconds after the last process leaves before it considers the app
+    stopped, hence `steam_settle`."""
+    game = find_game_pids(appid)
+    pids = [p for p in game.get("pids", []) if p != os.getpid()]
+    killed = []
+    if not pids:
+        return killed
+    for p in pids:
+        try:
+            os.kill(p, signal.SIGTERM)
+            killed.append(p)
+        except OSError:
+            pass
+    deadline = time.time() + term_wait
+    while time.time() < deadline:
+        if not any(os.path.isdir(f"/proc/{p}") for p in killed):
+            break
+        time.sleep(0.5)
+    alive = [p for p in killed if os.path.isdir(f"/proc/{p}")]
+    for p in alive:
+        try:
+            os.kill(p, signal.SIGKILL)
+        except OSError:
+            pass
+    if alive:
+        deadline = time.time() + kill_wait
+        while time.time() < deadline and any(os.path.isdir(f"/proc/{p}") for p in alive):
+            time.sleep(0.5)
+    time.sleep(steam_settle)  # let Steam notice the exit before -applaunch
+    return killed
+
+
 def cmd_launch(args):
     env = resolve_env()
     steam = find_steam_binary()
@@ -2087,9 +2130,10 @@ def cmd_launch(args):
     e = dict(os.environ)
     e["DISPLAY"] = env["display0"]
     e["XDG_RUNTIME_DIR"] = env["rundir"]
+    pre_killed = [] if getattr(args, "keep_running", False) else _kill_running_game(args.appid)
     cmd = [steam, "-applaunch", str(args.appid)]
     r = run_cmd(cmd, timeout=20, env=e)
-    out = {"ok": r["rc"] == 0, "cmd": cmd, "rc": r["rc"],
+    out = {"ok": r["rc"] == 0, "cmd": cmd, "rc": r["rc"], "pre_killed": pre_killed,
            "stdout": r["stdout"][-2000:], "stderr": r["stderr"][-2000:]}
     print(json.dumps(out))
     return 0 if r["rc"] == 0 else 1
@@ -2354,6 +2398,8 @@ def main():
     p.set_defaults(func=cmd_resolve)
     p = sub.add_parser("launch")
     p.add_argument("--appid", required=True)
+    p.add_argument("--keep-running", action="store_true",
+                   help="do not kill an already-running instance of the app before launching")
     p.set_defaults(func=cmd_launch)
     p = sub.add_parser("context")
     p.add_argument("--session-dir", required=True)

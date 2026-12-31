@@ -301,6 +301,8 @@ def cmd_start(args):
         print("launch:  --attach (waiting for an already running game)")
     elif launch_info is not None:
         print(f"launch:  steam -applaunch {appid} rc={launch_info.get('rc')} ok={launch_info.get('ok')}")
+        if launch_info.get("pre_killed"):
+            print(f"         pre-killed stale instance pids={launch_info['pre_killed']}")
         if not launch_info.get("ok"):
             print("         if Steam did not start it, launch the game manually and rerun with --attach")
     if args.wait > 0:
