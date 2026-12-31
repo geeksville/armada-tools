@@ -24,7 +24,11 @@
 - **Machlator** (`projects/machlator`, `workstreams/machlator/`, skill
   `mac-on-arm-linux`): Factorio, NMS, Len's Island, Valheim working; upstream PRs
   `pr-factorio`, `pr-lens-l2`, `pr-valheim`, `pr-8fps`, etc. Base = `upstream-main`
-  tracking `upstream/main` (refresh before any build/test).
+  tracking `upstream/main` (refresh before any build/test). Stray GPU work: dev
+  runtime 0.6.72+patches A/B'd — no regression (plan §5.6); shadow-atlas strips
+  confirmed disjoint, renderArea narrowing works but loses ~1.6 fps on Adreno 830
+  (kept env-gated off; §5.7, `workstreams/machlator/rp-region-diag.diff`); device
+  runs hot after long capture sessions — thermal-control any cross-run Δ.
 - **BananaNative** (`projects/banananative`, `banananative-appimage`,
   `workstreams/banananative/`): Switch game host built *bare* on the device (AppDir of
   upstream's AppImage build, run without the AppImage runtime); sync/build/selftest/prepare/run

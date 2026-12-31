@@ -1,0 +1,561 @@
+diff --git a/runtime/graphics/metal/metal_runtime.cpp b/runtime/graphics/metal/metal_runtime.cpp
+index 5bed083..0243cfc 100644
+--- a/runtime/graphics/metal/metal_runtime.cpp
++++ b/runtime/graphics/metal/metal_runtime.cpp
+@@ -84,6 +84,7 @@
+ #include "heat_hold.hpp"
+ #include "spirv_draw_merge.hpp"
+ #include "split_pass.hpp"
++#include "region_pass.hpp"
+ #include "metal_runtime_vis_join.hpp"
+ #include "vis_slots.hpp"
+ #include "lost_pipelines.hpp"
+diff --git a/runtime/graphics/metal/metal_runtime_core_state.inl b/runtime/graphics/metal/metal_runtime_core_state.inl
+index ae25a27..311e6c3 100644
+--- a/runtime/graphics/metal/metal_runtime_core_state.inl
++++ b/runtime/graphics/metal/metal_runtime_core_state.inl
+@@ -528,6 +528,203 @@ const EnvSwitch g_swap_clear_magenta{"MACHLATOR_SWAP_CLEAR"};
+ // (metal_runtime_rec_draw_merge.inl). Both off by default.
+ const EnvSwitch g_vis_mark{"MACHLATOR_VIS_MARK"};
+ const EnvSwitch g_draw_merge{"MACHLATOR_DRAW_MERGE"};
++// MACHLATOR_RP_REGION=<Mpix|1> (diagnostic, 2026-12-31): every render pass whose renderArea covers at least that
++// many megapixels (a bare 1 means the 4 Mpix default) logs, at endEncoding, the union of the draw regions
++// (viewport ∩ scissor) its draws actually touched, next to its renderArea. The question it answers: do the three
++// load+store shadow-atlas passes write disjoint cascade sub-regions of the 6144×2048 depth atlas, so their
++// renderArea / framebuffer offsets could be narrowed (~130 MB/frame of retention traffic)? Read once, at first use
++// (EnvSwitch: the player's variables are set when a game is started, long after this library was loaded).
++#include <cmath>
++namespace rp_region {
++
++constexpr uint32_t kMaxRects = 6;
++constexpr uint32_t kDefaultMinPixels = 4u << 20;
++
++uint32_t min_pixels() {
++    static const uint32_t s_v = [] {
++        const EnvSwitch sw{"MACHLATOR_RP_REGION"};
++        const uint32_t v = sw.value();
++        if (v == 0) return 0u;
++        if (v == 1) return kDefaultMinPixels;
++        MLR_LOGW(kTag, "MACHLATOR_RP_REGION=%u: render passes of >= %u Mpix log their draw-region union", v, v);
++        return v << 20;
++    }();
++    return s_v;
++}
++
++// One draw: intersect its viewport with its scissor (the viewport's height is negative as a rule — a Y flip), merge
++// the result into the encoder's union and its distinct-rect list. Called from draw_pipeline for every draw.
++inline void note_draw(MlrMTLRenderCommandEncoder* enc) {
++    if (!enc || !enc->in_render_pass) return;
++    const bool narrow = enc->region_target != 0;  // rp_narrow validates every pass it tracks, any size
++    const uint32_t min_px = min_pixels();
++    if (!narrow && !min_px) return;
++    if (!narrow && static_cast<uint64_t>(enc->pass_area.extent.width) * enc->pass_area.extent.height < min_px) return;
++    const VkViewport& v = enc->cur_vp;
++    const VkRect2D& c = enc->cur_sc;
++    const float vx0 = std::min(v.x, v.x + v.width), vx1 = std::max(v.x, v.x + v.width);
++    const float vy0 = std::min(v.y, v.y + v.height), vy1 = std::max(v.y, v.y + v.height);
++    const int32_t x0 = std::max(static_cast<int32_t>(std::floor(vx0)), static_cast<int32_t>(c.offset.x));
++    const int32_t x1 = std::min(static_cast<int32_t>(std::ceil(vx1)),
++                                static_cast<int32_t>(c.offset.x) + static_cast<int32_t>(c.extent.width));
++    const int32_t y0 = std::max(static_cast<int32_t>(std::floor(vy0)), static_cast<int32_t>(c.offset.y));
++    const int32_t y1 = std::min(static_cast<int32_t>(std::ceil(vy1)),
++                                static_cast<int32_t>(c.offset.y) + static_cast<int32_t>(c.extent.height));
++    if (x1 <= x0 || y1 <= y0) return;  // degenerate (empty) intersection
++    ++enc->region_draws;
++    const VkRect2D r{{x0, y0}, {static_cast<uint32_t>(x1 - x0), static_cast<uint32_t>(y1 - y0)}};
++    bool known = false;
++    for (uint32_t i = 0; i < enc->region_distinct && i < kMaxRects; ++i) {
++        const VkRect2D& k = enc->region_rects[i];
++        if (k.offset.x == r.offset.x && k.offset.y == r.offset.y && k.extent.width == r.extent.width &&
++            k.extent.height == r.extent.height) {
++            known = true;
++            break;
++        }
++    }
++    if (!known) {
++        if (enc->region_distinct < kMaxRects) enc->region_rects[enc->region_distinct] = r;
++        ++enc->region_distinct;  // beyond kMaxRects: an overflow marker
++    }
++    VkRect2D& u = enc->region_union;
++    if (u.extent.width == 0 && u.extent.height == 0) {
++        u = r;
++    } else {
++        const int32_t ux0 = std::min(u.offset.x, x0);
++        const int32_t uy0 = std::min(u.offset.y, y0);
++        const int32_t ux1 = std::max(static_cast<int32_t>(u.offset.x) + static_cast<int32_t>(u.extent.width), x1);
++        const int32_t uy1 = std::max(static_cast<int32_t>(u.offset.y) + static_cast<int32_t>(u.extent.height), y1);
++        u = VkRect2D{{ux0, uy0}, {static_cast<uint32_t>(ux1 - ux0), static_cast<uint32_t>(uy1 - uy0)}};
++    }
++}
++
++// End of a pass at least min_pixels() over: its draw-region union next to its renderArea. Rate-limited (the first
++// 64, then every 256th) so a long capture does not bury the log.
++inline void on_pass_end(MlrMTLRenderCommandEncoder* enc) {
++    const uint32_t min_px = min_pixels();
++    if (!min_px || !enc || !enc->in_render_pass) return;
++    const uint64_t area = static_cast<uint64_t>(enc->pass_area.extent.width) * enc->pass_area.extent.height;
++    if (area < min_px) return;
++    static std::atomic<uint64_t> s_logged{0};
++    const uint64_t n = s_logged.fetch_add(1, std::memory_order_relaxed) + 1;
++    if (n > 64 && (n % 256) != 0) return;
++    const VkRect2D& u = enc->region_union;
++    MLR_LOGI(kTag, "RP_REGION pass=%ux%u@(%u,%u) draws=%u distinct=%u%s union=%ux%u@(%d,%d)",
++             enc->pass_area.extent.width, enc->pass_area.extent.height, enc->pass_area.offset.x, enc->pass_area.offset.y,
++             enc->region_draws, enc->region_distinct, enc->region_distinct > kMaxRects ? "+" : "", u.extent.width,
++             u.extent.height, u.offset.x, u.offset.y);
++}
++
++}  // namespace rp_region
++
++// MACHLATOR_RP_NARROW=1 (2026-12-31): a pass that draws one stable sub-region of its attachment in
++// every frame begins with its renderArea narrowed to that region, so the attachment's load and store
++// touch only it. Stray's CSM shadow atlas is the target: three passes, one 2040x2040 strip of the
++// 6144x2048 depth atlas each (MACHLATOR_RP_REGION confirmed the strips are disjoint and stable).
++// The region is predicted from the previous frame's pass at the same occurrence slot
++// (rp_narrow::g_hist, region_pass.hpp); the tracked union of every pass validates it — the union is
++// kept uncut, so a draw that wants to leave its prediction shows up in it — and kBadLimit misses in
++// a row send the target back to whole passes for kQuietFrames frames. What lies outside the
++// renderArea is dropped at store time whether or not it was drawn, so a wrong prediction costs at
++// most the quiet cycle. Read once, at first use (EnvSwitch: the player's variables are set when a
++// game is started, long after this library was loaded).
++namespace rp_narrow {
++
++constexpr uint32_t kMargin = 4;  // texels a predicted region may move by without counting a miss
++
++std::mutex g_mtx;  // the recording threads share one history (as g_split_mtx)
++RegionHistory g_hist;
++
++bool on() {
++    static const bool s_on = [] {
++        const bool v = env_flag("MACHLATOR_RP_NARROW");
++        if (v) {
++            MLR_LOGW(kTag, "MACHLATOR_RP_NARROW=1: stable sub-region passes narrow their renderArea to "
++                           "the region the previous frame's pass at the same slot drew");
++        }
++        return v;
++    }();
++    return s_on;
++}
++
++inline RegionRect to_region(const VkRect2D& r) {
++    return RegionRect{r.offset.x, r.offset.y, r.extent.width, r.extent.height, true};
++}
++
++inline VkRect2D merge_rect(const VkRect2D& a, const VkRect2D& b) {
++    if (!a.extent.width || !a.extent.height) return b;
++    if (!b.extent.width || !b.extent.height) return a;
++    const int32_t x0 = std::min(a.offset.x, b.offset.x), y0 = std::min(a.offset.y, b.offset.y);
++    const int32_t x1 = std::max(a.offset.x + (int32_t)a.extent.width, b.offset.x + (int32_t)b.extent.width);
++    const int32_t y1 = std::max(a.offset.y + (int32_t)a.extent.height, b.offset.y + (int32_t)b.extent.height);
++    return {{x0, y0}, {(uint32_t)(x1 - x0), (uint32_t)(y1 - y0)}};
++}
++
++// Pass begin (cb_render_encoder_impl, after the split-pass mechanism): take this pass's occurrence
++// slot on `target`; when the previous frame's pass at it drew a sub-region, grow it by kMargin, cut
++// it to the attachment and use it as the pass's renderArea. Returns false when the pass runs over
++// its whole attachment. The scissor is NOT cut: the game's own scissor keeps its draws in the strip,
++// and the uncut tracked union is what validates the prediction (rp_region::note_draw).
++inline bool begin_pass(MlrMTLRenderCommandEncoder* enc, VkRect2D* drawn, uint64_t target, uint32_t ext_w,
++                       uint32_t ext_h) {
++    enc->region_target = target;
++    RegionHistory::Prediction pred;
++    {
++        std::lock_guard lock(g_mtx);
++        pred = g_hist.predict(target, g_present_count.load(std::memory_order_relaxed));
++    }
++    enc->region_slot = pred.slot;
++    if (!pred.rect.valid) return false;
++    const int64_t x0 = std::max<int64_t>(0, pred.rect.x - (int64_t)kMargin);
++    const int64_t y0 = std::max<int64_t>(0, pred.rect.y - (int64_t)kMargin);
++    const int64_t x1 = std::min<int64_t>(ext_w, (int64_t)pred.rect.x + pred.rect.w + kMargin);
++    const int64_t y1 = std::min<int64_t>(ext_h, (int64_t)pred.rect.y + pred.rect.h + kMargin);
++    if (x1 <= x0 || y1 <= y0) return false;
++    *drawn = {{(int32_t)x0, (int32_t)y0}, {(uint32_t)(x1 - x0), (uint32_t)(y1 - y0)}};
++    static std::atomic<uint64_t> s_logged{0};
++    const uint64_t n = s_logged.fetch_add(1, std::memory_order_relaxed) + 1;
++    if (n <= 8 || (n & 4095) == 0) {
++        MLR_LOGI(kTag, "RP_NARROW: slot %u pass into %ux%u narrowed to %ux%u@(%d,%d)", pred.slot, ext_w, ext_h,
++                 drawn->extent.width, drawn->extent.height, drawn->offset.x, drawn->offset.y);
++    }
++    return true;
++}
++
++// Pass end (enc_end_encoding): a sub-encoder folds what it drew into its root's union (the root
++// observes when it ends, after its subs); the root or a plain encoder records the union for the next
++// frame's prediction and counts misses against it.
++inline void end_pass(MlrMTLRenderCommandEncoder* enc) {
++    if (!on()) return;
++    if (!enc || !enc->in_render_pass) return;
++    if (enc->parallel_child) {
++        MlrMTLRenderCommandEncoder* const root = enc->parallel_root;
++        const VkRect2D u = enc->region_union;
++        if (root && (u.extent.width || u.extent.height)) root->region_union = merge_rect(root->region_union, u);
++        return;
++    }
++    if (!enc->region_target) return;
++    const VkRect2D u = enc->region_union;
++    const uint64_t target = enc->region_target;
++    const uint32_t slot = enc->region_slot;
++    enc->region_target = 0;  // observed once; a re-end must not observe twice
++    if (!u.extent.width || !u.extent.height) return;  // nothing drawn: the previous region stands
++    bool miss = false;
++    {
++        std::lock_guard lock(g_mtx);
++        miss = g_hist.observe(target, g_present_count.load(std::memory_order_relaxed), slot, to_region(u), kMargin);
++    }
++    if (miss) {
++        static std::atomic<uint32_t> s_miss{0};
++        const uint32_t n = s_miss.fetch_add(1, std::memory_order_relaxed) + 1;
++        if (n <= 16 || (n & 1023) == 0) {
++            MLR_LOGW(kTag, "RP_NARROW: slot %u pass into 0x%llx drew %ux%u@(%d,%d), outside its prediction (%u misses)",
++                     slot, static_cast<unsigned long long>(target), u.extent.width, u.extent.height, u.offset.x,
++                     u.offset.y, n);
++        }
++    }
++}
++
++}  // namespace rp_narrow
+ // Depth state of the swapchain draws since the last 10 s report: (compare function & 7) * 2 + write. A game whose
+ // picture never appears while its draws do is usually a compare function its geometry cannot pass (and the log's first
+ // five draws only ever showed the fullscreen ones, which run with the test off).
+diff --git a/runtime/graphics/metal/metal_runtime_rec_draw_dispatch.inl b/runtime/graphics/metal/metal_runtime_rec_draw_dispatch.inl
+index 98b4b48..143e2a8 100644
+--- a/runtime/graphics/metal/metal_runtime_rec_draw_dispatch.inl
++++ b/runtime/graphics/metal/metal_runtime_rec_draw_dispatch.inl
+@@ -1207,6 +1207,8 @@ void enc_end_encoding(MlrMTLRenderCommandEncoder* enc, objc::SEL) {
+         record_postponed(enc);
+         icb::drop_put_off(enc);  // no batch needed them
+         flush_vertex_source(enc);
++        rp_region::on_pass_end(enc);  // MACHLATOR_RP_REGION diagnostic: this pass's draw-region union
++        rp_narrow::end_pass(enc);     // MACHLATOR_RP_NARROW: validate + record this pass's region
+         std::string pass_desc;
+         std::string pass_pso_report;
+         // R10: only an encoder that has an entry (pass_traced) takes g_trace_mtx; all of them with legacy_record_paths.
+diff --git a/runtime/graphics/metal/metal_runtime_rec_encoder_types.inl b/runtime/graphics/metal/metal_runtime_rec_encoder_types.inl
+index 846d0ff..cd9eab5 100644
+--- a/runtime/graphics/metal/metal_runtime_rec_encoder_types.inl
++++ b/runtime/graphics/metal/metal_runtime_rec_encoder_types.inl
+@@ -359,6 +359,18 @@ struct MlrMTLRenderCommandEncoder {
+     PostponedDraws* postponed = nullptr;         // null: none, and every draw is recorded at once
+     const PushConstantsData* draw_pc = nullptr;  // arguments of the put-off draw that is being recorded
+     uint32_t pass_w = 0, pass_h = 0;  // the pass's size
++    // MACHLATOR_RP_REGION diagnostic (rp_region, metal_runtime_core_state.inl): this pass's renderArea and the
++    // union / distinct list of its draws' viewport∩scissor rects, logged at endEncoding.
++    VkRect2D pass_area{};
++    VkRect2D region_union{};
++    uint32_t region_draws = 0;
++    uint32_t region_distinct = 0;  // beyond rp_region::kMaxRects (6): an overflow marker
++    VkRect2D region_rects[6]{};
++    // MACHLATOR_RP_NARROW (rp_narrow, metal_runtime_core_state.inl): the attachment key + occurrence
++    // slot this pass's region history assigned it; 0 = the pass is not tracked. Set at pass begin,
++    // observed (and cleared) at pass end. Sub-encoders copy both from their root at creation.
++    uint64_t region_target = 0;
++    uint32_t region_slot = 0;
+     uint64_t pass_depth = 0;       // what PassHistory knows its depth buffer by (target_key); 0 = it has none, or is not asked
+     bool pass_view = false;        // it has the view's proportions
+     bool pass_depth_kept = false;  // it begins with the depth that was there
+diff --git a/runtime/graphics/metal/metal_runtime_rec_postponed.inl b/runtime/graphics/metal/metal_runtime_rec_postponed.inl
+index 0d26231..dd75e3b 100644
+--- a/runtime/graphics/metal/metal_runtime_rec_postponed.inl
++++ b/runtime/graphics/metal/metal_runtime_rec_postponed.inl
+@@ -236,6 +236,7 @@ VkPipeline draw_pipeline_or_put_off(MlrMTLRenderCommandEncoder* enc, const DrawC
+ // The pipeline of the draw the encoder is about to make, before it takes the recording lock. Null: there is nothing to
+ // record now; the draw was left out or put off, or it has no pipeline.
+ inline VkPipeline draw_pipeline(MlrMTLRenderCommandEncoder* enc, const DrawCall& call) {
++    rp_region::note_draw(enc);  // MACHLATOR_RP_REGION diagnostic; returns at once outside its passes
+     if (enc->bound_pipeline && !enc->postponed) return enc->bound_pipeline;
+     return draw_pipeline_or_put_off(enc, call);
+ }
+diff --git a/runtime/graphics/metal/metal_runtime_rec_render_encoder.inl b/runtime/graphics/metal/metal_runtime_rec_render_encoder.inl
+index f825359..62364e5 100644
+--- a/runtime/graphics/metal/metal_runtime_rec_render_encoder.inl
++++ b/runtime/graphics/metal/metal_runtime_rec_render_encoder.inl
+@@ -1238,6 +1238,19 @@ MlrMTLRenderCommandEncoder* cb_render_encoder_impl(MlrMTLCommandBuffer* cb, MlrM
+             }
+         }
+     }
++    // MACHLATOR_RP_NARROW: a pass that draws one stable sub-region of its attachment every frame
++    // begins with its renderArea narrowed to the region the previous frame's pass at this occurrence
++    // slot drew (rp_narrow). The game's own scissor keeps its draws inside; the uncut tracked union
++    // validates the prediction at pass end, and the target falls back to whole passes when it lies.
++    if (rp_narrow::on() && !partial_area && !enc->split && !enc->is_swapchain_pass) {
++        uint64_t rtarget = 0;
++        if (ds_tex) {
++            rtarget = reinterpret_cast<uint64_t>(ds_tex->vk_img.image);
++        } else if (n_color > 0 && catts[0] && catts[0]->texture) {
++            rtarget = reinterpret_cast<uint64_t>(catts[0]->texture->vk_img.image);
++        }
++        if (rtarget) rp_narrow::begin_pass(enc, &drawn, rtarget, ext.width, ext.height);
++    }
+     // Framebuffer fetch ([[color(n)]] read in a fragment shader): once a pipeline that reads its colour attachments
+     // was created, every pass with colour attachments is made a fetch pass (its colour attachments are also its input
+     // attachments, GENERAL layout), so pipelines with and without fetch draw into the same passes. Each colour
+@@ -1780,6 +1793,10 @@ MlrMTLRenderCommandEncoder* cb_render_encoder_impl(MlrMTLCommandBuffer* cb, MlrM
+         note_pass_thread();
+         enc->pass_w = ext.width;
+         enc->pass_h = ext.height;
++        enc->pass_area = drawn;  // MACHLATOR_RP_REGION diagnostic (rp_region)
++        enc->region_union = VkRect2D{};
++        enc->region_draws = 0;
++        enc->region_distinct = 0;
+         if (gfx_no_wait() && dref.attachment != VK_ATTACHMENT_UNUSED && !enc->is_swapchain_pass) {
+             const VkAttachmentDescription& ds = ads[dref.attachment];
+             const VkAttachmentLoadOp depth_op = vk_format_has_depth(sig.ds) ? ds.loadOp : ds.stencilLoadOp;
+diff --git a/runtime/graphics/metal/metal_runtime_setup_register.inl b/runtime/graphics/metal/metal_runtime_setup_register.inl
+index 906be8f..f77ae7f 100644
+--- a/runtime/graphics/metal/metal_runtime_setup_register.inl
++++ b/runtime/graphics/metal/metal_runtime_setup_register.inl
+@@ -2282,6 +2282,9 @@ void register_metal_framework(loader::SymbolResolver& resolver, vk::VkContext* v
+         sub->draws_wait = root->draws_wait;
+         sub->pass_w = root->pass_w;
+         sub->pass_h = root->pass_h;
++        sub->pass_area = root->pass_area;  // MACHLATOR_RP_REGION/NARROW: the sub draws into the root's pass
++        sub->region_target = root->region_target;  // MACHLATOR_RP_NARROW: so its draws feed the root's validation
++        sub->region_slot = root->region_slot;
+         sub->pass_depth = root->pass_depth;
+         sub->pass_view = root->pass_view;
+         sub->pass_depth_kept = root->pass_depth_kept;
+diff --git a/runtime/graphics/metal/region_pass.hpp b/runtime/graphics/metal/region_pass.hpp
+new file mode 100644
+index 0000000..85d245d
+--- /dev/null
++++ b/runtime/graphics/metal/region_pass.hpp
+@@ -0,0 +1,118 @@
++#pragma once
++
++// MACHLATOR_RP_NARROW (2026-12-31): a pass that draws one stable sub-region of its attachment in every
++// frame — the CSM shadow atlas of Stray: three passes, each one 2040x2040 strip of the 6144x2048 depth
++// atlas, confirmed by the MACHLATOR_RP_REGION diagnostic — can begin its Vulkan render pass with a
++// renderArea narrowed to that strip, so the attachment's load and store touch ~8 MB instead of the whole
++// 25 MB. Which strip a pass draws is decided by the game and is invisible at pass-begin, so the region is
++// predicted from what the previous frame's pass at the same occurrence slot drew. The MACHLATOR_RP_REGION
++// observation of every pass validates it (the region is kept uncut, so a draw that wants to leave the
++// prediction shows up in it); kBadLimit misses in a row quiet the target for kQuietFrames frames — whole
++// passes — until its regions are re-learned. A wrong prediction costs nothing but the quiet cycle: what
++// lies outside the renderArea is dropped at store time whether or not it was drawn.
++//
++// No Vulkan knowledge here (tests/test_metal_logic/region_pass_test.cpp); the caller serialises access
++// (the recording threads share one history, as they do SplitPassHistory).
++
++#include <cstdint>
++
++namespace machlator::gfx::metal {
++
++struct RegionRect {
++    int32_t x = 0, y = 0;
++    uint32_t w = 0, h = 0;
++    bool valid = false;
++};
++
++class RegionHistory {
++public:
++    static constexpr uint32_t kMaxTargets = 16;
++    static constexpr uint32_t kMaxSlots = 8;      // occurrences of one target within a frame
++    static constexpr uint64_t kMaxGap = 4;        // frames without a pass on a target: its regions are stale
++    static constexpr uint32_t kBadLimit = 3;      // consecutive misses before a target falls back
++    static constexpr uint64_t kQuietFrames = 64;  // frames a fallen-back target stays unpredicted
++
++    struct Prediction {
++        RegionRect rect;  // valid = false: the pass runs over its whole attachment
++        uint32_t slot = 0;
++    };
++
++    // Take this pass's occurrence slot; hand back the region the previous frame's pass at it drew.
++    Prediction predict(uint64_t target, uint64_t frame) {
++        Entry* const e = entry(target, frame);
++        Prediction p;
++        if (e->slot >= kMaxSlots) return p;
++        p.slot = e->slot++;
++        if (frame < e->quiet_until) return p;
++        if (e->rects[p.slot].valid) p.rect = e->rects[p.slot];
++        return p;
++    }
++
++    // Record what the pass at this slot actually drew; true when the region misses the prediction
++    // (grown by `margin`), which counts towards kBadLimit. The drawn region is kept either way: it
++    // is the truth the next frame predicts from.
++    bool observe(uint64_t target, uint64_t frame, uint32_t slot, RegionRect r, uint32_t margin) {
++        if (slot >= kMaxSlots) return false;
++        Entry* const e = entry(target, frame);
++        const RegionRect pred = e->rects[slot];
++        const bool miss = pred.valid && !within(pred, r, margin);
++        if (miss) {
++            if (++e->bad >= kBadLimit) {
++                e->quiet_until = frame + kQuietFrames;
++                e->bad = 0;
++            }
++        } else {
++            e->bad = 0;
++        }
++        e->rects[slot] = r;
++        return miss;
++    }
++
++private:
++    struct Entry {
++        uint64_t target = 0;
++        uint64_t frame = 0;         // frame of the last pass-begin on this target
++        uint64_t quiet_until = 0;   // frame before which nothing is predicted (a fallen-back target)
++        uint32_t slot = 0;          // occurrences begun in the current frame
++        uint32_t bad = 0;           // consecutive misses
++        RegionRect rects[kMaxSlots];
++    };
++
++    static bool within(const RegionRect& pred, const RegionRect& r, uint32_t margin) {
++        const int64_t px0 = pred.x - (int64_t)margin, py0 = pred.y - (int64_t)margin;
++        const int64_t px1 = (int64_t)pred.x + pred.w + margin, py1 = (int64_t)pred.y + pred.h + margin;
++        return r.x >= px0 && r.y >= py0 &&
++               static_cast<int64_t>(r.x) + r.w <= px1 && static_cast<int64_t>(r.y) + r.h <= py1;
++    }
++
++    Entry* entry(uint64_t target, uint64_t frame) {
++        Entry* e = nullptr;
++        Entry* oldest = &entries_[0];
++        for (Entry& c : entries_) {
++            if (c.target == target && c.target != 0) e = &c;
++            if (c.frame < oldest->frame) oldest = &c;
++        }
++        if (!e) {
++            e = oldest;
++            e->target = target;
++            e->bad = 0;
++            e->quiet_until = 0;
++            for (RegionRect& q : e->rects) q = RegionRect{};
++        }
++        if (frame > e->frame + kMaxGap) {  // stale: the regions may all be old. Frame 0 is a real
++            // frame (g_present_count starts at 0), not "unused" — a fresh entry is reset by the
++            // eviction branch above.
++            e->bad = 0;
++            for (RegionRect& q : e->rects) q = RegionRect{};
++        }
++        if (frame != e->frame) {  // a new frame: occurrence counting starts over
++            e->frame = frame;
++            e->slot = 0;
++        }
++        return e;
++    }
++
++    Entry entries_[kMaxTargets]{};
++};
++
++}  // namespace machlator::gfx::metal
+diff --git a/tests/test_metal_logic/region_pass_test.cpp b/tests/test_metal_logic/region_pass_test.cpp
+new file mode 100644
+index 0000000..d7c57de
+--- /dev/null
++++ b/tests/test_metal_logic/region_pass_test.cpp
+@@ -0,0 +1,102 @@
++// region_pass.hpp: the occurrence-slot region prediction behind MACHLATOR_RP_NARROW.
++#include <cstdio>
++
++#include "graphics/metal/region_pass.hpp"
++
++using namespace machlator::gfx::metal;
++
++static int g_failed = 0, g_checks = 0;
++#define CHECK(c)                                                  \
++    do {                                                          \
++        ++g_checks;                                               \
++        if (!(c)) {                                               \
++            ++g_failed;                                           \
++            std::printf("FAIL line %d: %s\n", __LINE__, #c);      \
++        }                                                         \
++    } while (0)
++
++int main() {
++    {
++        // nothing learned yet: no prediction, but the slot is still taken
++        RegionHistory h;
++        RegionHistory::Prediction p = h.predict(7, 100);
++        CHECK(!p.rect.valid);
++        CHECK(p.slot == 0);
++        p = h.predict(7, 100);
++        CHECK(!p.rect.valid && p.slot == 1);
++    }
++    {
++        // what frame 0 drew is what frame 1 predicts, per slot; an unobserved slot predicts nothing
++        RegionHistory h;
++        for (uint64_t f = 0; f < 4; ++f) h.predict(7, f);
++        h.observe(7, 0, 0, RegionRect{4, 4, 2040, 2040, true}, 4);
++        h.observe(7, 0, 1, RegionRect{2052, 4, 2040, 2040, true}, 4);
++        h.observe(7, 0, 2, RegionRect{4100, 4, 2040, 2040, true}, 4);
++        const RegionHistory::Prediction p0 = h.predict(7, 1);
++        const RegionHistory::Prediction p1 = h.predict(7, 1);
++        const RegionHistory::Prediction p2 = h.predict(7, 1);
++        const RegionHistory::Prediction p3 = h.predict(7, 1);
++        CHECK(p0.slot == 0 && p0.rect.valid && p0.rect.x == 4 && p0.rect.w == 2040);
++        CHECK(p1.slot == 1 && p1.rect.valid && p1.rect.x == 2052);
++        CHECK(p2.slot == 2 && p2.rect.valid && p2.rect.x == 4100);
++        CHECK(p3.slot == 3 && !p3.rect.valid);
++    }
++    {
++        // a region that moves within the margin is not a miss; one outside it is
++        RegionHistory h;
++        h.predict(1, 0);
++        h.observe(1, 0, 0, RegionRect{100, 100, 50, 50, true}, 4);
++        h.predict(1, 1);
++        CHECK(!h.observe(1, 1, 0, RegionRect{102, 100, 50, 50, true}, 4));
++        CHECK(h.observe(1, 1, 0, RegionRect{140, 100, 50, 50, true}, 4));
++    }
++    {
++        // drawing somewhere else every frame: kBadLimit misses quiet the target into whole passes
++        RegionHistory h;
++        h.predict(3, 0);
++        h.observe(3, 0, 0, RegionRect{0, 0, 10, 10, true}, 4);
++        for (uint32_t i = 1; i <= RegionHistory::kBadLimit; ++i) {
++            h.predict(3, i);
++            CHECK(h.observe(3, i, 0, RegionRect{static_cast<int32_t>(500 * i), 0, 10, 10, true}, 4));
++        }
++        const RegionHistory::Prediction p = h.predict(3, RegionHistory::kBadLimit + 1);
++        CHECK(p.slot == 0 && !p.rect.valid);
++        // ...and the target re-learns from what it draws while quiet (every pass still takes its
++        // slot); prediction resumes when the quiet window expires
++        for (uint64_t f = RegionHistory::kBadLimit + 1; f < RegionHistory::kBadLimit + 1 + RegionHistory::kQuietFrames;
++             ++f) {
++            h.predict(3, f);
++            h.observe(3, f, 0, RegionRect{7, 7, 10, 10, true}, 4);
++        }
++        const RegionHistory::Prediction q = h.predict(3, RegionHistory::kBadLimit + 1 + RegionHistory::kQuietFrames);
++        CHECK(q.rect.valid && q.rect.x == 7);
++    }
++    {
++        // a gap stale the history: the first pass after it predicts nothing
++        RegionHistory h;
++        h.predict(5, 0);
++        h.observe(5, 0, 0, RegionRect{1, 2, 3, 4, true}, 4);
++        const RegionHistory::Prediction p = h.predict(5, RegionHistory::kMaxGap + 1);
++        CHECK(!p.rect.valid);
++    }
++    {
++        // targets used in turn: each predicts only its own regions
++        RegionHistory h;
++        for (uint64_t f = 0; f < 3; ++f) {
++            h.predict(20 + f, f);
++            h.observe(20 + f, f, 0, RegionRect{static_cast<int32_t>(f), 0, 8, 8, true}, 4);
++        }
++        const RegionHistory::Prediction p = h.predict(22, 3);
++        CHECK(p.rect.valid && p.rect.x == 2);
++    }
++    {
++        // more occurrences than slots: the excess predicts nothing, the frame after still works
++        RegionHistory h;
++        for (uint32_t i = 0; i < RegionHistory::kMaxSlots + 2; ++i) h.predict(9, 0);
++        h.observe(9, 0, 0, RegionRect{1, 1, 4, 4, true}, 4);
++        const RegionHistory::Prediction p = h.predict(9, 1);
++        CHECK(p.rect.valid && p.rect.x == 1);
++    }
++    std::printf("%s: %d checks, %d failures\n", g_failed ? "FAIL" : "ok", g_checks, g_failed);
++    return g_failed ? 1 : 0;
++}
+diff --git a/tests/test_metal_logic/run_metal_logic_test.py b/tests/test_metal_logic/run_metal_logic_test.py
+index 9165631..952ff4d 100644
+--- a/tests/test_metal_logic/run_metal_logic_test.py
++++ b/tests/test_metal_logic/run_metal_logic_test.py
+@@ -92,6 +92,7 @@ TESTS = {
+     "second_view": ["tests/test_metal_logic/second_view_test.cpp"],
+     "shaders_ahead": ["tests/test_metal_logic/shaders_ahead_test.cpp"],
+     "shared_memory_regions": ["tests/test_metal_logic/shared_memory_regions_test.cpp"],
++    "region_pass": ["tests/test_metal_logic/region_pass_test.cpp"],
+     "span_index": ["tests/test_metal_logic/span_index_test.cpp"],
+     "spirv_undef": ["tests/test_metal_logic/spirv_undef_test.cpp"],
+     "split_pass": ["tests/test_metal_logic/split_pass_test.cpp"],

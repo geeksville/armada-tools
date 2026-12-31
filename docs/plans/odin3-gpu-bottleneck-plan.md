@@ -332,6 +332,9 @@ StageArgs-vectorization patch (below).
    reads 0.0). Saves ~130 MB/frame (~4 GB/s) of DRAM traffic; general for every
    CSM game. December already ruled out forced GMEM (−24%) for this block, and
    its LRZ is healthy (true) — this is the remaining unexplored angle.
+   **Done 2026-12-31 — §5.7: strips confirmed disjoint and stable; the narrow
+   variant works but loses ~1.6 fps on this driver (partial-renderArea slow
+   path); variant B (join into one pass) untried.**
 3. **Vela: move more of FSR 4 off the GPU (ceiling up to ~2 ms/frame).** The
    GPU still pays 2.2 ms/frame for the upscaler's GPU-side passes while the NPU
    runs 5.3 ms/frame of a ~31 ms frame (headroom, 0 fallbacks). Worth checking
@@ -395,6 +398,72 @@ already-running instance of the app and waits for it (plus a few seconds for Ste
 clear its state) before `steam -applaunch`; the remote `launch --keep-running` opts out.
 Before, a stale instance made Steam pop "game already running" and the session silently
 measured that instance — with whatever env the *previous* launch had, not this session's.
+
+### 5.7 Shadow-atlas retention: the strips are real and disjoint; renderArea narrowing works but loses on this driver — 2026-12-31
+
+Fruit #2, three parts: the diagnostic, the narrowing, and a thermal control that
+reinterprets the absolute numbers of §5.6. Sessions `20261231-061712` (diagnostic),
+`-065456` (narrow), `-070729` / `-071439` (controls), `-072xxx` (plain-binary control).
+
+**The diagnostic (`MACHLATOR_RP_REGION`)** logs, per pass at endEncoding, the union of
+its draws' viewport∩scissor rects next to the pass's renderArea (first 64 passes, then
+every 256th; sub-encoder unions fold into their root's — a `draws=0 union=<strip>` line
+is a root whose draws all live in its sub-encoder). Result on the busy scene: the
+6144×2048 D16 atlas's three load+store passes each draw exactly one **2040×2040
+strip, distinct=1** — unions `2040×2040@(4,4)`, `@(2052,4)`, `@(4100,4)`, three
+disjoint strips 8 px apart, stable across 155+ samples. The fourth pass (the clear)
+draws nothing. **Disjointness confirmed**; ~100 MB/frame of retention traffic is in
+principle removable.
+
+**The narrowing (`MACHLATOR_RP_NARROW`)**: `region_pass.hpp` `RegionHistory` predicts
+each pass's region from the previous frame's pass at the same occurrence slot; the pass
+begins with its renderArea narrowed to it (+4 px margin, clamped — the three strips
+grow to tile the whole attachment exactly, `2048×2048@(0,0)/(2048,0)/(4096,0)`); the
+uncut tracked union validates every pass, and 3 misses in a row quiet a target for 64
+frames. Unit test `region_pass_test` (17 checks) passes. The mechanism is verified
+working on-device: RP_REGION shows `pass=2048×2048@…` with `union ⊆ pass`, and the
+atlas target stops missing after learning.
+
+**The A/B, and the thermal confound.** Same binary, same recipe, consecutive runs on
+one hot device (CPU 77–83 °C after ~1.5 h of captures):
+
+| run | env | true fps | draws/frame | GPU work (DRM) |
+| --- | --- | --- | --- | --- |
+| C | RP_NARROW + RP_REGION | 28.4 | 3056–3060 | 32.7 ms/frame |
+| C2 | RP_REGION | 30.0 | 3067–3074 | 30.4 ms/frame |
+| D | (none) | 29.9 | 3061–3064 | 31.3 ms/frame |
+| E | plain 0.6.72-dev binary (§5.6's), no env | 29.9 | — | 31.3 ms/frame |
+
+C2 ≈ D ≈ E: the diagnostic code costs nothing, with its env off *and* on. C vs C2 is
+the clean narrowing comparison: **−1.6 fps, +2.3 ms/frame of actual GPU work at
+identical draws/frame** — the three ⅓-attachment load+store passes cost ~0.8 ms each
+more than the full-attachment ones did. On Adreno 830/Turnip the partial-`renderArea`
+path (per-tile bounds handling, an LRZ rebuild for the sub-region, or loss of the bulk
+load/store fast path — unverified, see the open item below) costs more than the ~17
+MB/pass of retention traffic it saves.
+
+**Verdict: variant A (narrow renderArea) is falsified on this driver.** Keep the
+mechanism — env-gated, default off, zero cost when off (E ≈ D proves it) — as
+`workstreams/machlator/rp-region-diag.diff` (10 files, +454, incl. the unit test;
+re-export as a proper patch if it ever lands upstream). Variant B (merge the 3+1
+encoders into one pass: one load+store of the full atlas, the same ~100 MB/frame
+saving without the partial-renderArea slow path) remains untried; its obstacle is
+that the encoders are parallel roots on separate command buffers (the back-to-back
+mergeable counter reads 0.0), so it needs cross-root joining.
+
+**Thermal note (affects §5.6's absolute numbers).** The same plain binary measured
+32.85 fps at 05:48 (device relatively cool, §5.6) and 29.89 fps at 07:2x (hot, CPU
+77–83 °C). The ~3 fps between them is device state, not code. Comparisons across runs
+more than ~30 min apart on this device need a thermal control (a same-state repeat of
+the previous run's binary) before any Δ is believed. §5.6's A-vs-baseline verdict (no
+regression) stands — both were measured in comparable states — but its "+1.5–2 %" is
+inside the thermal noise band too.
+
+Open item: `--turnip-trace` (MESA_GPU_TRACES=print, TU_GPU_TRACEPOINT=-all,render_pass,
+MESA_GPU_TRACEFILE=…) produced no `mesa_gpu_trace.log` in any run — either the tracepoint
+name does not exist in this Turnip build, or nothing flushed before the game died (Stray
+refuses to quit; the new pre-kill SIGKILLs it, dropping the buffer). The driver-side
+reason for the narrowing loss is therefore a hypothesis, not a measurement.
 
 
 
